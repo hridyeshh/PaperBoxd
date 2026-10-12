@@ -5,19 +5,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  Loader2,
-  Mail,
-  KeyRound,
-  ArrowLeft,
-} from "lucide-react";
-import { Playfair_Display } from "next/font/google";
+import { Loader2, ArrowLeft, Mail, KeyRound, ChevronRight, Check } from "lucide-react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/primitives/button";
-import { Input } from "@/components/ui/primitives/input";
-import { Label } from "@/components/ui/primitives/label";
-import { Separator } from "@/components/ui/primitives/separator";
 import { Checkbox } from "@/components/ui/primitives/checkbox";
 import { cn } from "@/lib/utils";
 import { PasswordInput } from "@/components/ui/auth/password-input-2";
@@ -28,14 +18,23 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useIsMobile } from "@/hooks/use-media-query";
 import { AuthBookColumnsStrip } from "@/components/ui/auth/auth-book-columns";
-
-
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "700"],
-  style: ["normal", "italic"],
-});
+import {
+  authFieldStagger,
+  authFieldItem,
+  authViewTransition,
+  AuthHeadline,
+  AuthFieldShell,
+  AuthInput,
+  AuthPrimaryButton,
+  AuthGhostButton,
+  AuthDivider,
+  AuthGoogleButton,
+  AuthFootnote,
+  ShakeOnError,
+  useShakeTrigger,
+  OtpBoxInput,
+  authInputClass,
+} from "@/components/ui/auth/auth-kit";
 
 enum AuthView {
   SIGN_IN = "sign-in",
@@ -52,7 +51,6 @@ interface AuthState {
 interface FormState {
   isLoading: boolean;
   error: string | null;
-  showPassword: boolean;
 }
 
 const signInSchema = z.object({
@@ -95,12 +93,7 @@ const otpEmailSchema = z.object({
   email: z.string().email("Invalid email address"),
 });
 
-const otpCodeSchema = z.object({
-  code: z.string().length(6, "Code must be 6 digits"),
-});
-
 type OTPEmailFormValues = z.infer<typeof otpEmailSchema>;
-type OTPCodeFormValues = z.infer<typeof otpCodeSchema>;
 
 function Auth({ className, ...props }: React.ComponentProps<"div">) {
   const [state, setState] = React.useState<AuthState>({
@@ -112,11 +105,7 @@ function Auth({ className, ...props }: React.ComponentProps<"div">) {
   }, []);
 
   return (
-    <div
-      data-slot="auth"
-      className={cn("w-full", className)}
-      {...props}
-    >
+    <div data-slot="auth" className={cn("w-full", className)} {...props}>
       <AnimatePresence mode="wait">
         {state.view === AuthView.SIGN_IN && (
           <AuthSignIn
@@ -126,10 +115,7 @@ function Auth({ className, ...props }: React.ComponentProps<"div">) {
           />
         )}
         {state.view === AuthView.SIGN_UP && (
-          <AuthSignUp
-            key="sign-up"
-            onSignIn={() => setView(AuthView.SIGN_IN)}
-          />
+          <AuthSignUp key="sign-up" onSignIn={() => setView(AuthView.SIGN_IN)} />
         )}
         {state.view === AuthView.FORGOT_PASSWORD && (
           <ForgotPasswordCard
@@ -140,113 +126,26 @@ function Auth({ className, ...props }: React.ComponentProps<"div">) {
           />
         )}
         {state.view === AuthView.OTP_LOGIN && (
-          <OTPLoginCard
-            key="otp-login"
-            onBack={() => setView(AuthView.SIGN_IN)}
-          />
+          <OTPLoginCard key="otp-login" onBack={() => setView(AuthView.SIGN_IN)} />
         )}
         {state.view === AuthView.RESET_PASSWORD && (
-          <ResetPasswordCard
-            key="reset-password"
-            onBack={() => setView(AuthView.SIGN_IN)}
-          />
+          <ResetPasswordCard key="reset-password" onBack={() => setView(AuthView.SIGN_IN)} />
         )}
       </AnimatePresence>
     </div>
   );
 }
 
-interface AuthFormProps {
-  onSubmit: React.FormEventHandler<HTMLFormElement>;
-  children: React.ReactNode;
-  className?: string;
-}
-
-function AuthForm({ onSubmit, children, className }: AuthFormProps) {
+function NavigatingOverlay({ show }: { show: boolean }) {
+  if (!show) return null;
   return (
-    <form
-      onSubmit={onSubmit}
-      data-slot="auth-form"
-      className={cn("space-y-6", className)}
-    >
-      {children}
-    </form>
-  );
-}
-
-interface AuthErrorProps {
-  message: string | null;
-}
-
-function AuthError({ message }: AuthErrorProps) {
-  if (!message) return null;
-
-  return (
-    <div
-      data-slot="auth-error"
-      className="mb-6 animate-in rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive"
-    >
-      {message}
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm">
+      <Loader2 className="w-8 h-8 animate-spin text-white/60" />
     </div>
   );
 }
 
-interface AuthSocialButtonsProps {
-  isLoading: boolean;
-  onGoogleClick?: () => void;
-}
-
-function AuthSocialButtons({ isLoading, onGoogleClick }: AuthSocialButtonsProps) {
-  return (
-    <div data-slot="auth-social-buttons" className="mt-6 w-full">
-      <Button
-        type="button"
-        variant="outline"
-        className="h-12 w-full border-border/50 bg-background/50"
-        disabled={isLoading}
-        onClick={onGoogleClick}
-      >
-        <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
-          <path
-            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-            fill="#4285F4"
-          />
-          <path
-            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-            fill="#34A853"
-          />
-          <path
-            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-            fill="#FBBC05"
-          />
-          <path
-            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-            fill="#EA4335"
-          />
-          <path d="M1 1h22v22H1z" fill="none" />
-        </svg>
-        Google
-      </Button>
-    </div>
-  );
-}
-
-interface AuthSeparatorProps {
-  text?: string;
-}
-
-function AuthSeparator({ text = "Or continue with" }: AuthSeparatorProps) {
-  return (
-    <div data-slot="auth-separator" className="relative mt-6">
-      <div className="absolute inset-0 flex items-center">
-        <Separator />
-      </div>
-      <div className="relative flex justify-center text-xs uppercase">
-        <span className="bg-card px-2 text-muted-foreground">{text}</span>
-      </div>
-    </div>
-  );
-}
+// ── Sign in ───────────────────────────────────────────────────────────────
 
 interface AuthSignInProps {
   onSignUp: () => void;
@@ -258,11 +157,8 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
   const router = useRouter();
   const { setAuthUser } = useAuth();
   const [isNavigating, setIsNavigating] = React.useState(false);
-  const [formState, setFormState] = React.useState<FormState>({
-    isLoading: false,
-    error: null,
-    showPassword: false,
-  });
+  const [formState, setFormState] = React.useState<FormState>({ isLoading: false, error: null });
+  const shakeTrigger = useShakeTrigger(formState.error);
 
   const {
     register,
@@ -274,21 +170,19 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
   });
 
   const onSubmit = async (data: SignInFormValues) => {
-    setFormState((prev) => ({ ...prev, isLoading: true, error: null }));
+    setFormState({ isLoading: true, error: null });
     try {
       const result = await loginAction(data.email, data.password);
 
       if (!result.success) {
         const errorMessage = result.error || "Invalid email or password";
         toast.error(errorMessage);
-        setFormState((prev) => ({ ...prev, error: errorMessage }));
+        setFormState({ isLoading: false, error: errorMessage });
         return;
       }
 
       toast.success("Signed in successfully!");
-      if (result.user) {
-        setAuthUser(result.user);
-      }
+      if (result.user) setAuthUser(result.user);
       setIsNavigating(true);
 
       try {
@@ -296,11 +190,8 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
         if (response.ok) {
           const data = await response.json();
           let redirectUrl = "/";
-          if (!data.hasUsername) {
-            redirectUrl = "/choose-username";
-          } else if (data.isNewUser && !data.completed) {
-            redirectUrl = "/onboarding";
-          }
+          if (!data.hasUsername) redirectUrl = "/choose-username";
+          else if (data.isNewUser && !data.completed) redirectUrl = "/onboarding";
           router.push(redirectUrl);
         } else {
           router.push("/");
@@ -311,7 +202,7 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Invalid email or password";
       toast.error(errorMessage);
-      setFormState((prev) => ({ ...prev, error: errorMessage }));
+      setFormState({ isLoading: false, error: errorMessage });
     } finally {
       setFormState((prev) => ({ ...prev, isLoading: false }));
     }
@@ -319,15 +210,12 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
 
   const handleGoogleSignIn = async () => {
     try {
-      setFormState((prev) => ({ ...prev, isLoading: true, error: null }));
+      setFormState({ isLoading: true, error: null });
       await signInWithGoogle();
     } catch {
       const errorMessage = "Failed to sign in with Google";
       toast.error(errorMessage);
-      setFormState((prev) => ({
-        ...prev,
-        error: errorMessage,
-      }));
+      setFormState({ isLoading: false, error: errorMessage });
     } finally {
       setFormState((prev) => ({ ...prev, isLoading: false }));
     }
@@ -335,113 +223,89 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
 
   return (
     <>
-    {isNavigating && (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <Loader2 className="w-8 h-8 animate-spin text-foreground/60" />
-      </div>
-    )}
-    <motion.div
-      data-slot="auth-sign-in"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      className="flex flex-col gap-6"
-    >
-      <div className="space-y-6">
-        <div>
-          <h1 className={cn("text-[1.75rem] font-bold tracking-[-0.02em] text-foreground", playfair.className)}>Read anything new?</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Sign in to your account &amp; save it!
-          </p>
-        </div>
+      <NavigatingOverlay show={isNavigating} />
+      <motion.div key="sign-in" {...authViewTransition}>
+        <motion.div initial="hidden" animate="show" variants={authFieldStagger}>
+          <AuthHeadline title="Read anything new?" subtitle="Sign in to your account & save it!" />
 
-        {isMobile && <AuthBookColumnsStrip />}
+          {isMobile && (
+            <motion.div variants={authFieldItem} className="mb-6 rounded-xl overflow-hidden">
+              <AuthBookColumnsStrip />
+            </motion.div>
+          )}
 
-        <AuthError message={formState.error} />
+          <ShakeOnError trigger={shakeTrigger}>
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+              <AuthFieldShell label="Email" htmlFor="email" error={errors.email?.message}>
+                <AuthInput
+                  id="email"
+                  type="email"
+                  placeholder="you@paperboxd.com"
+                  disabled={formState.isLoading}
+                  invalid={!!errors.email}
+                  {...register("email")}
+                />
+              </AuthFieldShell>
 
-        <AuthForm onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="space-y-2 max-w-xl">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder="Enter your email"
-              disabled={formState.isLoading}
-              className={cn(
-                "max-w-xl border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                errors.email && "border-destructive",
-              )}
-              {...register("email")}
-            />
-            {errors.email ? (
-              <p className="text-xs text-destructive">{errors.email.message}</p>
-            ) : null}
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="password">Password</Label>
-              <Button
-                type="button"
-                variant="link"
-                className="h-auto p-0 text-xs"
-                onClick={onForgotPassword}
-                disabled={formState.isLoading}
+              <AuthFieldShell
+                label="Password"
+                htmlFor="password"
+                error={errors.password?.message}
+                action={
+                  <button
+                    type="button"
+                    onClick={onForgotPassword}
+                    disabled={formState.isLoading}
+                    className="text-[11.5px] font-semibold text-white/50 hover:text-white transition-colors"
+                  >
+                    Forgot?
+                  </button>
+                }
               >
-                Forgot password?
-              </Button>
-            </div>
-            <PasswordInput
-              id="password"
-              placeholder="Enter your password"
-              disabled={formState.isLoading}
-              inputClassName={cn(
-                "border border-border bg-background/95 pr-12 focus-visible:border-black",
-                errors.password && "border-destructive focus-visible:ring-destructive",
-              )}
-              showChecklist={false}
-              showStrengthLabel={false}
-              showStrengthMeter={false}
-              {...register("password")}
-            />
-            {errors.password ? (
-              <p className="text-xs text-destructive">
-                {errors.password.message}
-              </p>
-            ) : null}
-          </div>
-          <Button type="submit" className="w-full" disabled={formState.isLoading}>
-            {formState.isLoading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Signing in...
-              </>
-            ) : (
-              "Sign in"
-            )}
-          </Button>
-        </AuthForm>
-      </div>
+                <PasswordInput
+                  id="password"
+                  placeholder="••••••••"
+                  disabled={formState.isLoading}
+                  inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                  showChecklist={false}
+                  showStrengthLabel={false}
+                  showStrengthMeter={false}
+                  {...register("password")}
+                />
+              </AuthFieldShell>
 
-      <div className="mt-8 space-y-6">
-        <AuthSeparator />
-        <AuthSocialButtons isLoading={formState.isLoading} onGoogleClick={handleGoogleSignIn} />
-        <p className="text-center text-sm text-muted-foreground">
-          No account?{" "}
-          <Button
-            variant="link"
-            className="h-auto p-0 text-sm"
-            onClick={onSignUp}
-            disabled={formState.isLoading}
-          >
-            Create one
-          </Button>
-        </p>
-      </div>
-    </motion.div>
+              <AuthPrimaryButton type="submit" disabled={formState.isLoading}>
+                {formState.isLoading ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing in...</>
+                ) : (
+                  <><span>Sign in</span><ChevronRight className="h-4 w-4 ml-1" /></>
+                )}
+              </AuthPrimaryButton>
+            </form>
+          </ShakeOnError>
+
+          <div className="mt-6 space-y-4">
+            <AuthDivider />
+            <AuthGoogleButton onClick={handleGoogleSignIn} disabled={formState.isLoading} />
+            <AuthFootnote>
+              No account?{" "}
+              <button
+                type="button"
+                onClick={onSignUp}
+                disabled={formState.isLoading}
+                className="text-white font-semibold hover:underline"
+              >
+                Create one
+              </button>
+            </AuthFootnote>
+          </div>
+        </motion.div>
+      </motion.div>
     </>
   );
 }
+
+// ── Sign up ───────────────────────────────────────────────────────────────
 
 interface AuthSignUpProps {
   onSignIn: () => void;
@@ -455,13 +319,13 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
   const [step, setStep] = React.useState<RegisterStep>("form");
   const [pendingEmail, setPendingEmail] = React.useState("");
   const [isNavigating, setIsNavigating] = React.useState(false);
-  const [formState, setFormState] = React.useState<FormState>({
-    isLoading: false,
-    error: null,
-    showPassword: false,
-  });
+  const [formState, setFormState] = React.useState<FormState>({ isLoading: false, error: null });
+  const [otpCode, setOtpCode] = React.useState("");
+  const [otpError, setOtpError] = React.useState<string | null>(null);
   const isSubmittingRef = React.useRef(false);
   const hasSucceededRef = React.useRef(false);
+  const shakeTrigger = useShakeTrigger(formState.error);
+  const otpShakeTrigger = useShakeTrigger(otpError);
 
   const {
     register,
@@ -475,15 +339,10 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
     defaultValues: { name: "", username: "", email: "", password: "", birthday: "", terms: false },
   });
 
-  const codeForm = useForm<OTPCodeFormValues>({
-    resolver: zodResolver(otpCodeSchema),
-    defaultValues: { code: "" },
-  });
-
   const terms = watch("terms");
 
   const onSubmit = async (data: SignUpFormValues) => {
-    setFormState((prev) => ({ ...prev, isLoading: true, error: null }));
+    setFormState({ isLoading: true, error: null });
     try {
       const response = await fetch("/api/auth/register/send-otp", {
         method: "POST",
@@ -506,19 +365,19 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
       } else {
         const errorMessage = result.message || "Failed to send verification code";
         toast.error(errorMessage);
-        setFormState((prev) => ({ ...prev, error: errorMessage }));
+        setFormState({ isLoading: false, error: errorMessage });
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Registration failed. Please try again.";
       toast.error(errorMessage);
-      setFormState((prev) => ({ ...prev, error: errorMessage }));
+      setFormState({ isLoading: false, error: errorMessage });
     } finally {
       setFormState((prev) => ({ ...prev, isLoading: false }));
     }
   };
 
-  const onCodeSubmit = async (data: OTPCodeFormValues) => {
-    if (isSubmittingRef.current || formState.isLoading || hasSucceededRef.current) return;
+  const onCodeSubmit = React.useCallback(async (code: string) => {
+    if (isSubmittingRef.current || hasSucceededRef.current) return;
 
     isSubmittingRef.current = true;
     setFormState((prev) => ({ ...prev, isLoading: true }));
@@ -526,7 +385,7 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
       const response = await fetch("/api/auth/register/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: pendingEmail, code: data.code }),
+        body: JSON.stringify({ email: pendingEmail, code }),
       });
 
       const result = await response.json();
@@ -534,26 +393,26 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
       if (response.ok && result.success) {
         hasSucceededRef.current = true;
         toast.success("Account created successfully!");
-        if (result.user) {
-          setAuthUser(result.user);
-        }
+        if (result.user) setAuthUser(result.user);
         setIsNavigating(true);
         router.push("/onboarding");
         return;
       }
 
       if (!hasSucceededRef.current) {
+        setOtpError(result.message || "Invalid verification code");
         toast.error(result.message || "Invalid verification code");
       }
     } catch {
       if (!hasSucceededRef.current) {
+        setOtpError("An error occurred. Please try again.");
         toast.error("An error occurred. Please try again.");
       }
     } finally {
       setFormState((prev) => ({ ...prev, isLoading: false }));
       isSubmittingRef.current = false;
     }
-  };
+  }, [pendingEmail, router, setAuthUser]);
 
   const handleResendCode = async () => {
     const formValues = getValues();
@@ -575,7 +434,8 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
 
       if (response.ok) {
         toast.success("New code sent! Check your email.");
-        codeForm.reset({ code: "" });
+        setOtpCode("");
+        setOtpError(null);
       } else {
         toast.error(result.message || "Failed to resend code");
       }
@@ -586,38 +446,27 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
     }
   };
 
-  const codeValue = codeForm.watch("code");
   React.useEffect(() => {
     if (
-      codeValue &&
-      codeValue.length === 6 &&
-      /^\d{6}$/.test(codeValue) &&
+      otpCode.length === 6 &&
       !formState.isLoading &&
       !isSubmittingRef.current &&
       !hasSucceededRef.current &&
       step === "verify"
     ) {
-      const timer = setTimeout(() => {
-        if (!isSubmittingRef.current && !formState.isLoading && !hasSucceededRef.current) {
-          onCodeSubmit({ code: codeValue });
-        }
-      }, 500);
+      const timer = setTimeout(() => onCodeSubmit(otpCode), 400);
       return () => clearTimeout(timer);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeValue, formState.isLoading, step]);
+  }, [otpCode, formState.isLoading, step, onCodeSubmit]);
 
   const handleGoogleSignIn = async () => {
     try {
-      setFormState((prev) => ({ ...prev, isLoading: true, error: null }));
+      setFormState({ isLoading: true, error: null });
       await signInWithGoogle();
     } catch {
       const errorMessage = "Failed to sign in with Google";
       toast.error(errorMessage);
-      setFormState((prev) => ({
-        ...prev,
-        error: errorMessage,
-      }));
+      setFormState({ isLoading: false, error: errorMessage });
     } finally {
       setFormState((prev) => ({ ...prev, isLoading: false }));
     }
@@ -625,310 +474,211 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
 
   return (
     <>
-    {isNavigating && (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <Loader2 className="w-8 h-8 animate-spin text-foreground/60" />
-      </div>
-    )}
-    <motion.div
-      data-slot="auth-sign-up"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      className="flex flex-col gap-6"
-    >
-      <div className="space-y-6">
-        <div>
-          <h1 className={cn("text-[1.75rem] font-bold tracking-[-0.02em] text-foreground", playfair.className)}>
-            {step === "form" ? "Create account" : "Verify your email"}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {step === "form"
-              ? "Get started with your account"
-              : `We sent a code to ${pendingEmail}. Enter it below to create your account.`}
-          </p>
-        </div>
-
-        <AuthError message={formState.error} />
-
+      <NavigatingOverlay show={isNavigating} />
+      <motion.div key="sign-up" {...authViewTransition}>
         <AnimatePresence mode="wait">
           {step === "form" ? (
             <motion.div
               key="form"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.3 }}
+              initial="hidden"
+              animate="show"
+              exit={{ opacity: 0, x: -16 }}
+              variants={authFieldStagger}
             >
-              <AuthForm onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Name</Label>
-                  <Input
-                    id="name"
-                    type="text"
-                    placeholder="John Doe"
-                    disabled={formState.isLoading}
-                    className={cn(
-                      "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      errors.name && "border-destructive",
-                    )}
-                    {...register("name")}
-                  />
-                  {errors.name ? (
-                    <p className="text-xs text-destructive">{errors.name.message}</p>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="username">Username</Label>
-                  <Input
-                    id="username"
-                    type="text"
-                    placeholder="yourhandle"
-                    disabled={formState.isLoading}
-                    className={cn(
-                      "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      errors.username && "border-destructive",
-                    )}
-                    {...register("username")}
-                  />
-                  {errors.username ? (
-                    <p className="text-xs text-destructive">{errors.username.message}</p>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="name@example.com"
-                    disabled={formState.isLoading}
-                    className={cn(
-                      "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      errors.email && "border-destructive",
-                    )}
-                    {...register("email")}
-                  />
-                  {errors.email ? (
-                    <p className="text-xs text-destructive">{errors.email.message}</p>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <PasswordInput
-                    id="password"
-                    placeholder="Create a password"
-                    disabled={formState.isLoading}
-                    inputClassName={cn(
-                      "border border-border bg-background/95 focus-visible:border-black",
-                      errors.password && "border-destructive focus-visible:ring-destructive",
-                    )}
-                    strengthLabel="Must contain"
-                    wrapperClassName="space-y-2"
-                    {...register("password")}
-                  />
-                  {errors.password ? (
-                    <p className="text-xs text-destructive">
-                      {errors.password.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="birthday">Date of birth</Label>
-                  {/* Native date input: no picker dependency, and it gets the
-                      platform's own accessible calendar for free. */}
-                  <Input
-                    id="birthday"
-                    type="date"
-                    max={new Date().toISOString().split("T")[0]}
-                    disabled={formState.isLoading}
-                    className={cn(
-                      "border border-border bg-background/95 focus-visible:border-black",
-                      errors.birthday && "border-destructive focus-visible:ring-destructive",
-                    )}
-                    {...register("birthday")}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    PaperBoxd is for readers aged 18 and over.
-                  </p>
-                  {errors.birthday ? (
-                    <p className="text-xs text-destructive">{errors.birthday.message}</p>
-                  ) : null}
-                </div>
-                <div className="flex items-start space-x-2">
-                  <Checkbox
-                    id="terms"
-                    checked={terms}
-                    onCheckedChange={(checked) =>
-                      setValue("terms", checked as boolean, { shouldValidate: true })
-                    }
-                    disabled={formState.isLoading}
-                  />
-                  <div className="space-y-1">
-                    <Label htmlFor="terms" className="text-sm">
-                      I agree to the terms
-                    </Label>
-                    <p className="text-xs text-muted-foreground">
-                      By signing up, you agree to our{" "}
-                      <a
-                        href="/terms"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline underline-offset-2 hover:opacity-80"
-                      >
+              <AuthHeadline title="Start your reading life." subtitle="Track every book worth remembering." />
+
+              <ShakeOnError trigger={shakeTrigger}>
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+                  <AuthFieldShell label="Name" htmlFor="name" error={errors.name?.message}>
+                    <AuthInput
+                      id="name"
+                      type="text"
+                      placeholder="Jordan Rivers"
+                      disabled={formState.isLoading}
+                      invalid={!!errors.name}
+                      {...register("name")}
+                    />
+                  </AuthFieldShell>
+
+                  <AuthFieldShell label="Username" htmlFor="username" error={errors.username?.message}>
+                    <AuthInput
+                      id="username"
+                      type="text"
+                      placeholder="yourhandle"
+                      disabled={formState.isLoading}
+                      invalid={!!errors.username}
+                      {...register("username")}
+                    />
+                  </AuthFieldShell>
+
+                  <AuthFieldShell label="Email" htmlFor="email" error={errors.email?.message}>
+                    <AuthInput
+                      id="email"
+                      type="email"
+                      placeholder="you@paperboxd.com"
+                      disabled={formState.isLoading}
+                      invalid={!!errors.email}
+                      {...register("email")}
+                    />
+                  </AuthFieldShell>
+
+                  <AuthFieldShell label="Password" htmlFor="password" error={errors.password?.message}>
+                    <PasswordInput
+                      id="password"
+                      placeholder="Create a password"
+                      disabled={formState.isLoading}
+                      inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                      showChecklist
+                      showStrengthLabel={false}
+                      showStrengthMeter
+                      strengthLabel="Strength"
+                      wrapperClassName="space-y-2.5"
+                      {...register("password")}
+                    />
+                  </AuthFieldShell>
+
+                  <AuthFieldShell label="Date of birth" htmlFor="birthday" error={errors.birthday?.message}>
+                    {/* Native date input: no picker dependency, platform's own accessible calendar for free. */}
+                    <AuthInput
+                      id="birthday"
+                      type="date"
+                      max={new Date().toISOString().split("T")[0]}
+                      disabled={formState.isLoading}
+                      invalid={!!errors.birthday}
+                      {...register("birthday")}
+                    />
+                    <p className="text-xs text-white/30 mt-1">PaperBoxd is for readers aged 18 and over.</p>
+                  </AuthFieldShell>
+
+                  <motion.div variants={authFieldItem} className="flex items-start gap-2.5">
+                    <Checkbox
+                      id="terms"
+                      checked={terms}
+                      onCheckedChange={(checked) => setValue("terms", checked as boolean, { shouldValidate: true })}
+                      disabled={formState.isLoading}
+                      className="mt-0.5 border-white/30 data-[state=checked]:bg-white data-[state=checked]:text-black data-[state=checked]:border-white"
+                    />
+                    <label htmlFor="terms" className="text-xs text-white/50 leading-relaxed">
+                      I agree to the{" "}
+                      <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-white/70 hover:text-white">
                         Terms
                       </a>{" "}
                       and{" "}
-                      <a
-                        href="/privacy"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline underline-offset-2 hover:opacity-80"
-                      >
+                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-white/70 hover:text-white">
                         Privacy Policy
                       </a>
                       .
-                    </p>
-                  </div>
-                </div>
-                {errors.terms ? (
-                  <p className="text-xs text-destructive">{errors.terms.message}</p>
-                ) : null}
+                    </label>
+                  </motion.div>
+                  {errors.terms ? <p className="text-xs text-rose-400 -mt-3">{errors.terms.message}</p> : null}
 
-                <Button type="submit" className="w-full" disabled={formState.isLoading}>
-                  {formState.isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Sending code...
-                    </>
-                  ) : (
-                    "Continue"
-                  )}
-                </Button>
-              </AuthForm>
+                  <AuthPrimaryButton type="submit" disabled={formState.isLoading}>
+                    {formState.isLoading ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending code...</>
+                    ) : (
+                      <><span>Continue</span><ChevronRight className="h-4 w-4 ml-1" /></>
+                    )}
+                  </AuthPrimaryButton>
+                </form>
+              </ShakeOnError>
+
+              <div className="mt-6 space-y-4">
+                <AuthDivider />
+                <AuthGoogleButton onClick={handleGoogleSignIn} disabled={formState.isLoading} />
+                <AuthFootnote>
+                  Have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    disabled={formState.isLoading}
+                    className="text-white font-semibold hover:underline"
+                  >
+                    Sign in
+                  </button>
+                </AuthFootnote>
+              </div>
             </motion.div>
           ) : (
             <motion.div
               key="verify"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.3 }}
+              initial="hidden"
+              animate="show"
+              exit={{ opacity: 0, x: -16 }}
+              variants={authFieldStagger}
+              className="text-center"
             >
-              <form onSubmit={codeForm.handleSubmit(onCodeSubmit)} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="reg-code">Verification Code</Label>
-                  <Input
-                    id="reg-code"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    placeholder="000000"
-                    disabled={formState.isLoading}
-                    className={cn(
-                      "text-center text-2xl tracking-widest font-mono border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      codeForm.formState.errors.code && "border-destructive"
-                    )}
-                    {...codeForm.register("code", {
-                      pattern: {
-                        value: /^\d{6}$/,
-                        message: "Code must be 6 digits",
-                      },
-                    })}
-                  />
-                  {codeForm.formState.errors.code ? (
-                    <p className="text-xs text-destructive">
-                      {codeForm.formState.errors.code.message}
-                    </p>
+              <motion.p variants={authFieldItem} className="text-xs text-white/40 uppercase tracking-widest font-medium mb-4">
+                Your first step
+              </motion.p>
+              <motion.h1
+                variants={authFieldItem}
+                className="text-3xl font-bold text-white mb-2 leading-tight"
+                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+              >
+                Verify your email.
+              </motion.h1>
+              <motion.p variants={authFieldItem} className="text-sm text-white/50 mb-8">
+                We sent a code to {pendingEmail}.
+              </motion.p>
+
+              <ShakeOnError trigger={otpShakeTrigger}>
+                <motion.div variants={authFieldItem} className="mb-3">
+                  <OtpBoxInput value={otpCode} onChange={(v) => { setOtpCode(v); setOtpError(null); }} disabled={formState.isLoading} />
+                </motion.div>
+              </ShakeOnError>
+
+              <div className="min-h-[18px] mb-8">
+                <AnimatePresence mode="wait">
+                  {otpError ? (
+                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-rose-400">
+                      {otpError}
+                    </motion.p>
                   ) : (
-                    <p className="text-xs text-muted-foreground">
+                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
                       Enter the 6-digit code from your email
-                    </p>
+                    </motion.p>
                   )}
-                </div>
+                </AnimatePresence>
+              </div>
 
-                <Button type="submit" className="w-full" disabled={formState.isLoading}>
-                  {formState.isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Verifying...
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound className="mr-2 h-4 w-4" />
-                      Verify &amp; Create Account
-                    </>
-                  )}
-                </Button>
+              <AuthPrimaryButton
+                type="button"
+                disabled={formState.isLoading || otpCode.length !== 6}
+                onClick={() => onCodeSubmit(otpCode)}
+              >
+                {formState.isLoading ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...</>
+                ) : (
+                  <><KeyRound className="mr-2 h-4 w-4" /> Verify &amp; create account</>
+                )}
+              </AuthPrimaryButton>
 
-                <div className="space-y-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="w-full"
-                    onClick={handleResendCode}
-                    disabled={formState.isLoading}
-                  >
-                    Didn&apos;t receive code? Send again
-                  </Button>
-
-                  <div className="text-center">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-auto p-0 text-sm"
-                      onClick={() => {
-                        setStep("form");
-                        codeForm.reset();
-                        hasSucceededRef.current = false;
-                        isSubmittingRef.current = false;
-                      }}
-                    >
-                      <ArrowLeft className="mr-2 h-4 w-4" />
-                      Back to registration
-                    </Button>
-                  </div>
-                </div>
-              </form>
+              <div className="mt-3 space-y-1">
+                <AuthGhostButton type="button" onClick={handleResendCode} disabled={formState.isLoading}>
+                  Didn&apos;t receive it? Send again
+                </AuthGhostButton>
+                <AuthGhostButton
+                  type="button"
+                  onClick={() => {
+                    setStep("form");
+                    setOtpCode("");
+                    setOtpError(null);
+                    hasSucceededRef.current = false;
+                    isSubmittingRef.current = false;
+                  }}
+                >
+                  <ArrowLeft className="mr-2 h-4 w-4" /> Back to registration
+                </AuthGhostButton>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
-
-      {step === "form" ? (
-        <div className="mt-8 space-y-6">
-          <AuthSeparator />
-          <AuthSocialButtons isLoading={formState.isLoading} onGoogleClick={handleGoogleSignIn} />
-          <p className="text-center text-sm text-muted-foreground">
-            Have an account?{" "}
-            <Button
-              variant="link"
-              className="h-auto p-0 text-sm"
-              onClick={onSignIn}
-              disabled={formState.isLoading}
-            >
-              Sign in
-            </Button>
-          </p>
-        </div>
-      ) : (
-        <div className="mt-8">
-          <Button
-            variant="ghost"
-            className="w-full"
-            onClick={onSignIn}
-            disabled={formState.isLoading}
-          >
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to sign in
-          </Button>
-        </div>
-      )}
-    </motion.div>
+      </motion.div>
     </>
   );
 }
+
+// ── Forgot password ──────────────────────────────────────────────────────
 
 interface ForgotPasswordCardProps {
   onBack: () => void;
@@ -937,99 +687,60 @@ interface ForgotPasswordCardProps {
 }
 
 function ForgotPasswordCard({ onBack, onOTPLogin, onResetPassword }: ForgotPasswordCardProps) {
-  const handleOTPLogin = () => {
-    onOTPLogin();
-  };
-
-  const handleResetPassword = () => {
-    onResetPassword();
-  };
-
   return (
-    <motion.div
-      data-slot="auth-forgot-password"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      className="flex flex-col gap-6"
-    >
-      <div className="space-y-6">
-        <div>
-          <h1 className={cn("text-[1.75rem] font-bold tracking-[-0.02em] text-foreground", playfair.className)}>
-            Forgot Password?
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Choose an option to recover your account
-          </p>
+    <motion.div key="forgot-password" {...authViewTransition}>
+      <motion.div initial="hidden" animate="show" variants={authFieldStagger}>
+        <AuthHeadline title="Forgot password?" subtitle="Choose how you'd like to get back in." />
+
+        <div className="space-y-2.5">
+          <motion.button
+            variants={authFieldItem}
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
+            type="button"
+            onClick={onOTPLogin}
+            className="w-full flex items-center gap-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/[0.08] px-4 py-3.5 text-left transition-colors"
+          >
+            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
+              <Mail className="h-4 w-4 text-white/70" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-white">Log in with a code</p>
+              <p className="text-xs text-white/40">One-time code sent to your email</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-white/30" />
+          </motion.button>
+
+          <motion.button
+            variants={authFieldItem}
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
+            type="button"
+            onClick={onResetPassword}
+            className="w-full flex items-center gap-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/[0.08] px-4 py-3.5 text-left transition-colors"
+          >
+            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
+              <KeyRound className="h-4 w-4 text-white/70" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-white">Reset password</p>
+              <p className="text-xs text-white/40">Get a reset link sent to your email</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-white/30" />
+          </motion.button>
         </div>
 
-        <div className="space-y-4">
-          <button
-            type="button"
-            onClick={handleOTPLogin}
-            className={cn(
-              "w-full rounded-3xl border border-border/60 bg-background/95 p-6 shadow-lg shadow-primary/5 backdrop-blur transition-all hover:shadow-xl hover:shadow-primary/10 hover:border-border text-left",
-              "md:p-8"
-            )}
-          >
-            <div className="flex items-center gap-4">
-              <div className={cn(
-                "rounded-xl border border-border/40 bg-primary/5 p-3 flex-shrink-0"
-              )}>
-                <Mail className="h-5 w-5 text-primary" />
-              </div>
-              <div className="space-y-1 flex-1">
-                <h3 className="text-base font-semibold text-foreground">
-                  Log in through OTP
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Receive a one-time password via email to sign in
-                </p>
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetPassword}
-            className={cn(
-              "w-full rounded-3xl border border-border/60 bg-background/95 p-6 shadow-lg shadow-primary/5 backdrop-blur transition-all hover:shadow-xl hover:shadow-primary/10 hover:border-border text-left",
-              "md:p-8"
-            )}
-          >
-            <div className="flex items-center gap-4">
-              <div className={cn(
-                "rounded-xl border border-border/40 bg-primary/5 p-3 flex-shrink-0"
-              )}>
-                <KeyRound className="h-5 w-5 text-primary" />
-              </div>
-              <div className="space-y-1 flex-1">
-                <h3 className="text-base font-semibold text-foreground">
-                  Reset Password
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Get a password reset link sent to your email
-                </p>
-              </div>
-            </div>
-          </button>
+        <div className="mt-6">
+          <AuthGhostButton type="button" onClick={onBack}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to sign in
+          </AuthGhostButton>
         </div>
-      </div>
-
-      <div className="mt-8">
-        <Button
-          variant="ghost"
-          className="w-full"
-          onClick={onBack}
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to sign in
-        </Button>
-      </div>
+      </motion.div>
     </motion.div>
   );
 }
+
+// ── OTP login ─────────────────────────────────────────────────────────────
 
 interface OTPLoginCardProps {
   onBack: () => void;
@@ -1046,17 +757,15 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
   const [isLoading, setIsLoading] = React.useState(false);
   const [isNavigating, setIsNavigating] = React.useState(false);
   const [attemptsRemaining, setAttemptsRemaining] = React.useState<number | undefined>();
+  const [otpCode, setOtpCode] = React.useState("");
+  const [otpError, setOtpError] = React.useState<string | null>(null);
   const isSubmittingRef = React.useRef(false);
   const hasSucceededRef = React.useRef(false);
+  const otpShakeTrigger = useShakeTrigger(otpError);
 
   const emailForm = useForm<OTPEmailFormValues>({
     resolver: zodResolver(otpEmailSchema),
     defaultValues: { email: "" },
-  });
-
-  const codeForm = useForm<OTPCodeFormValues>({
-    resolver: zodResolver(otpCodeSchema),
-    defaultValues: { code: "" },
   });
 
   const onEmailSubmit = async (data: OTPEmailFormValues) => {
@@ -1064,9 +773,7 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
     try {
       const response = await fetch("/api/auth/otp-login/send-code", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: data.email }),
       });
 
@@ -1089,20 +796,16 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
     }
   };
 
-  const onCodeSubmit = async (data: OTPCodeFormValues) => {
-    if (isSubmittingRef.current || isLoading || hasSucceededRef.current) {
-      return;
-    }
-    
+  const onCodeSubmit = React.useCallback(async (code: string) => {
+    if (isSubmittingRef.current || hasSucceededRef.current) return;
+
     isSubmittingRef.current = true;
     setIsLoading(true);
     try {
       const response = await fetch("/api/auth/otp-login/verify-code", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, code: data.code }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code }),
       });
 
       const result = await response.json();
@@ -1110,9 +813,7 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
       if (response.ok && result.success) {
         hasSucceededRef.current = true;
         toast.success("Signed in successfully!");
-        if (result.user) {
-          setAuthUser(result.user);
-        }
+        if (result.user) setAuthUser(result.user);
         setIsNavigating(true);
 
         try {
@@ -1120,13 +821,8 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
           if (onboardingResponse.ok) {
             const onboardingData = await onboardingResponse.json();
             let redirectUrl = "/";
-
-            if (!onboardingData.hasUsername) {
-              redirectUrl = "/choose-username";
-            } else if (onboardingData.isNewUser && !onboardingData.completed) {
-              redirectUrl = "/onboarding";
-            }
-
+            if (!onboardingData.hasUsername) redirectUrl = "/choose-username";
+            else if (onboardingData.isNewUser && !onboardingData.completed) redirectUrl = "/onboarding";
             router.push(redirectUrl);
           } else {
             router.push("/");
@@ -1140,31 +836,27 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
 
       if (!hasSucceededRef.current) {
         setAttemptsRemaining(result.attemptsRemaining);
-        toast.error(result.message || "Invalid code");
+        setOtpError(result.message || "Invalid code");
+        if (result.message) toast.error(result.message);
       }
     } catch (error) {
-      if (hasSucceededRef.current) {
-        return;
-      }
-      
+      if (hasSucceededRef.current) return;
       console.error("Verify code error:", error);
       if (error instanceof Error && !error.message.includes("Failed to fetch")) {
-        toast.error("An error occurred. Please try again.");
+        setOtpError("An error occurred. Please try again.");
       }
     } finally {
       setIsLoading(false);
       isSubmittingRef.current = false;
     }
-  };
+  }, [email, router, setAuthUser]);
 
   const handleResendCode = async () => {
     setIsLoading(true);
     try {
       const response = await fetch("/api/auth/otp-login/send-code", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
 
@@ -1172,7 +864,8 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
 
       if (response.ok) {
         toast.success("New code sent! Check your email.");
-        codeForm.reset({ code: "" });
+        setOtpCode("");
+        setOtpError(null);
         setAttemptsRemaining(undefined);
       } else {
         toast.error(result.message || "Failed to send code");
@@ -1185,205 +878,125 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
     }
   };
 
-  const codeValue = codeForm.watch("code");
   React.useEffect(() => {
     if (
-      codeValue &&
-      codeValue.length === 6 &&
-      /^\d{6}$/.test(codeValue) &&
+      otpCode.length === 6 &&
       !isLoading &&
       !isSubmittingRef.current &&
       !hasSucceededRef.current &&
       step === "code"
     ) {
-      const timer = setTimeout(() => {
-        if (!isSubmittingRef.current && !isLoading && !hasSucceededRef.current) {
-          onCodeSubmit({ code: codeValue });
-        }
-      }, 500);
+      const timer = setTimeout(() => onCodeSubmit(otpCode), 400);
       return () => clearTimeout(timer);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeValue, isLoading, step]);
+  }, [otpCode, isLoading, step, onCodeSubmit]);
 
   return (
     <>
-    {isNavigating && (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <Loader2 className="w-8 h-8 animate-spin text-foreground/60" />
-      </div>
-    )}
-    <motion.div
-      data-slot="auth-otp-login"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      className="flex flex-col gap-6"
-    >
-      <div className="space-y-6">
-        <div>
-          <h1 className={cn("text-[1.75rem] font-bold tracking-[-0.02em] text-foreground", playfair.className)}>
-            {step === "email" ? "Sign in with Code" : "Enter Verification Code"}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {step === "email"
-              ? "Enter your email and we'll send you a verification code."
-              : `We sent a code to ${email}. Enter it below to sign in.`}
-          </p>
-        </div>
-
+      <NavigatingOverlay show={isNavigating} />
+      <motion.div key="otp-login" {...authViewTransition}>
         <AnimatePresence mode="wait">
           {step === "email" ? (
-            <motion.div
-              key="email"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.3 }}
-            >
-              <form onSubmit={emailForm.handleSubmit(onEmailSubmit)} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="otp-email">Email</Label>
-                  <Input
+            <motion.div key="email" initial="hidden" animate="show" exit={{ opacity: 0, x: -16 }} variants={authFieldStagger}>
+              <AuthHeadline title="Sign in with a code" subtitle="We'll email you a one-time verification code." />
+
+              <form onSubmit={emailForm.handleSubmit(onEmailSubmit)} className="space-y-5">
+                <AuthFieldShell label="Email" htmlFor="otp-email" error={emailForm.formState.errors.email?.message}>
+                  <AuthInput
                     id="otp-email"
                     type="email"
-                    placeholder="Enter your email"
+                    placeholder="you@paperboxd.com"
                     disabled={isLoading}
-                    className={cn(
-                      "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      emailForm.formState.errors.email && "border-destructive"
-                    )}
+                    invalid={!!emailForm.formState.errors.email}
                     {...emailForm.register("email")}
                   />
-                  {emailForm.formState.errors.email ? (
-                    <p className="text-xs text-destructive">
-                      {emailForm.formState.errors.email.message}
-                    </p>
-                  ) : null}
-                </div>
+                </AuthFieldShell>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
+                <AuthPrimaryButton type="submit" disabled={isLoading}>
                   {isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Sending...
-                    </>
+                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending...</>
                   ) : (
-                    <>
-                      <Mail className="mr-2 h-4 w-4" />
-                      Send Code
-                    </>
+                    <><Mail className="mr-2 h-4 w-4" /> Send code</>
                   )}
-                </Button>
+                </AuthPrimaryButton>
               </form>
             </motion.div>
           ) : (
-            <motion.div
-              key="code"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.3 }}
-            >
-              <form onSubmit={codeForm.handleSubmit(onCodeSubmit)} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="otp-code">Verification Code</Label>
-                  <Input
-                    id="otp-code"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    placeholder="000000"
-                    disabled={isLoading}
-                    className={cn(
-                      "text-center text-2xl tracking-widest font-mono border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      codeForm.formState.errors.code && "border-destructive"
-                    )}
-                    {...codeForm.register("code", {
-                      pattern: {
-                        value: /^\d{6}$/,
-                        message: "Code must be 6 digits",
-                      },
-                    })}
-                  />
-                  {codeForm.formState.errors.code ? (
-                    <p className="text-xs text-destructive">
-                      {codeForm.formState.errors.code.message}
-                    </p>
+            <motion.div key="code" initial="hidden" animate="show" exit={{ opacity: 0, x: -16 }} variants={authFieldStagger} className="text-center">
+              <motion.h1
+                variants={authFieldItem}
+                className="text-3xl font-bold text-white mb-2 leading-tight"
+                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+              >
+                Enter your code.
+              </motion.h1>
+              <motion.p variants={authFieldItem} className="text-sm text-white/50 mb-8">
+                Sent to {email}.
+              </motion.p>
+
+              <ShakeOnError trigger={otpShakeTrigger}>
+                <motion.div variants={authFieldItem} className="mb-3">
+                  <OtpBoxInput value={otpCode} onChange={(v) => { setOtpCode(v); setOtpError(null); }} disabled={isLoading} />
+                </motion.div>
+              </ShakeOnError>
+
+              <div className="min-h-[18px] mb-8">
+                <AnimatePresence mode="wait">
+                  {otpError ? (
+                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-rose-400">
+                      {otpError}
+                    </motion.p>
                   ) : attemptsRemaining !== undefined ? (
-                    <p className="text-xs text-muted-foreground">
+                    <motion.p key="attempts" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
                       {attemptsRemaining} attempt{attemptsRemaining !== 1 ? "s" : ""} remaining
-                    </p>
+                    </motion.p>
                   ) : (
-                    <p className="text-xs text-muted-foreground">
+                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
                       Enter the 6-digit code from your email
-                    </p>
+                    </motion.p>
                   )}
-                </div>
+                </AnimatePresence>
+              </div>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Verifying...
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound className="mr-2 h-4 w-4" />
-                      Verify Code
-                    </>
-                  )}
-                </Button>
+              <AuthPrimaryButton type="button" disabled={isLoading || otpCode.length !== 6} onClick={() => onCodeSubmit(otpCode)}>
+                {isLoading ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...</>
+                ) : (
+                  <><KeyRound className="mr-2 h-4 w-4" /> Verify code</>
+                )}
+              </AuthPrimaryButton>
 
-                <div className="space-y-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="w-full"
-                    onClick={handleResendCode}
-                    disabled={isLoading}
-                  >
-                    Didn&apos;t receive code? Send again
-                  </Button>
-
-                  <div className="text-center">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-auto p-0 text-sm"
-                      onClick={() => {
-                        setStep("email");
-                        codeForm.reset();
-                        setAttemptsRemaining(undefined);
-                      }}
-                    >
-                      <ArrowLeft className="mr-2 h-4 w-4" />
-                      Use a different email
-                    </Button>
-                  </div>
-                </div>
-              </form>
+              <div className="mt-3 space-y-1">
+                <AuthGhostButton type="button" onClick={handleResendCode} disabled={isLoading}>
+                  Didn&apos;t receive it? Send again
+                </AuthGhostButton>
+                <AuthGhostButton
+                  type="button"
+                  onClick={() => {
+                    setStep("email");
+                    setOtpCode("");
+                    setOtpError(null);
+                    setAttemptsRemaining(undefined);
+                  }}
+                >
+                  <ArrowLeft className="mr-2 h-4 w-4" /> Use a different email
+                </AuthGhostButton>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
 
-      <div className="mt-8">
-        <Button
-          variant="ghost"
-          className="w-full"
-          onClick={onBack}
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to sign in
-        </Button>
-      </div>
-    </motion.div>
+        <div className="mt-6">
+          <AuthGhostButton type="button" onClick={onBack}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to sign in
+          </AuthGhostButton>
+        </div>
+      </motion.div>
     </>
   );
 }
+
+// ── Reset password (request link) ───────────────────────────────────────
 
 interface ResetPasswordCardProps {
   onBack: () => void;
@@ -1413,9 +1026,7 @@ function ResetPasswordCard({ onBack }: ResetPasswordCardProps) {
     try {
       const response = await fetch("/api/auth/forgot-password", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: data.email }),
       });
 
@@ -1436,102 +1047,56 @@ function ResetPasswordCard({ onBack }: ResetPasswordCardProps) {
   };
 
   return (
-    <motion.div
-      data-slot="auth-reset-password"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      className="flex flex-col gap-6"
-    >
-      <div className="space-y-6">
-        <div>
-          <h1 className={cn("text-[1.75rem] font-bold tracking-[-0.02em] text-foreground", playfair.className)}>
-            Reset Your Password
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Enter your email and we&apos;ll send you a link to reset your password.
-          </p>
-        </div>
+    <motion.div key="reset-password" {...authViewTransition}>
+      <motion.div initial="hidden" animate="show" variants={authFieldStagger}>
+        <AuthHeadline title="Reset your password" subtitle="We'll email you a link to set a new one." />
 
         {isSuccess ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
-            className="space-y-4 text-center"
-          >
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
-              <Mail className="h-8 w-8 text-primary" />
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-semibold text-foreground">Check your email</h2>
-              <p className="text-sm text-muted-foreground">
-                We&apos;ve sent a password reset link to your email address.
-                The link will expire in 1 hour.
-              </p>
-            </div>
+          <motion.div variants={authFieldItem} className="text-center py-4">
+            <motion.div
+              initial={{ scale: 0.6, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 380, damping: 22 }}
+              className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10"
+            >
+              <Check className="h-6 w-6 text-emerald-400" />
+            </motion.div>
+            <h2 className="text-lg font-semibold text-white mb-1.5">Check your email</h2>
+            <p className="text-sm text-white/50">
+              We&apos;ve sent a password reset link to your email. The link expires in 1 hour.
+            </p>
           </motion.div>
         ) : (
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="reset-email">Email</Label>
-              <Input
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <AuthFieldShell label="Email" htmlFor="reset-email" error={errors.email?.message}>
+              <AuthInput
                 id="reset-email"
                 type="email"
-                placeholder="Enter your email"
+                placeholder="you@paperboxd.com"
                 disabled={isLoading}
-                className={cn(
-                  "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                  errors.email && "border-destructive"
-                )}
+                invalid={!!errors.email}
                 {...register("email")}
               />
-              {errors.email ? (
-                <p className="text-xs text-destructive">
-                  {errors.email.message}
-                </p>
-              ) : null}
-            </div>
+            </AuthFieldShell>
 
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            <AuthPrimaryButton type="submit" disabled={isLoading}>
               {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Sending...
-                </>
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending...</>
               ) : (
-                <>
-                  <Mail className="mr-2 h-4 w-4" />
-                  Send Reset Link
-                </>
+                <><Mail className="mr-2 h-4 w-4" /> Send reset link</>
               )}
-            </Button>
+            </AuthPrimaryButton>
           </form>
         )}
-      </div>
 
-      <div className="mt-8">
-        <Button
-          variant="ghost"
-          className="w-full"
-          onClick={onBack}
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to sign in
-        </Button>
-      </div>
+        <div className="mt-6">
+          <AuthGhostButton type="button" onClick={onBack}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to sign in
+          </AuthGhostButton>
+        </div>
+      </motion.div>
     </motion.div>
   );
 }
 
-
-export {
-  Auth,
-  AuthSignIn,
-  AuthSignUp,
-  AuthForm,
-  AuthError,
-  AuthSocialButtons,
-  AuthSeparator,
-};
+export { Auth };

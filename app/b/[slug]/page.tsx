@@ -19,16 +19,18 @@ import { stripHtmlTags, cn, DEFAULT_AVATAR } from "@/lib/utils";
 import { SignupPromptDialog } from "@/components/ui/dialogs/signup-prompt-dialog";
 import { BookCarousel, BookCarouselBook } from "@/components/ui/home/book-carousel";
 import { DiaryEditorDialog } from "@/components/ui/dialogs/diary-editor-dialog";
+import { FinishDialog } from "@/components/ui/book/finish-dialog";
 import { AddToListDialog } from "@/components/ui/dialogs/add-to-list-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/primitives/dialog";
 import { Input } from "@/components/ui/primitives/input";
-import { BookShareButton } from "@/components/ui/features/book-share-button";
 import { ReadingProgress } from "@/components/ui/features/reading-progress";
 import { StarRating, MIN_PAGES_TO_RATE } from "@/components/ui/star-rating";
 import { ReviewsList } from "@/components/ui/reviews-list";
 import { useBookSocial, useBookFit } from "@/hooks/use-book-social";
 import { track } from "@/lib/analytics";
+import { celebrateStreakIfFirstLog } from "@/components/ui/features/streak-takeover";
 import { FriendsProof, ReaderRating, ShelfActivity, BookLists } from "@/components/ui/book/social-proof";
+import { ReadNowSection, type ReadLinks } from "@/components/ui/book/read-now-section";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -92,6 +94,8 @@ interface BookDetails {
   };
   _id?: string;
   bookId?: string;
+  /** Single-book detail only; absent on search/list items. */
+  read_links?: ReadLinks | null;
 }
 
 type AuthorBio = {
@@ -290,6 +294,7 @@ export default function BookDetailPage() {
 
   // Diary editor dialog state
   const [showDiaryEditor, setShowDiaryEditor] = React.useState(false);
+  const [showFinish, setShowFinish] = React.useState(false);
 
   const [existingDiaryContent, setExistingDiaryContent] = React.useState<string>("");
 
@@ -321,9 +326,6 @@ export default function BookDetailPage() {
 
   // Description expanded state
   const [descExpanded, setDescExpanded] = React.useState(false);
-  // canRate is derived further down; the finish toast reads it through a ref so
-  // it does not depend on declaration order.
-  const canRateRef = React.useRef(false);
 
   // Social proof: Paperboxd reader stats, people the viewer follows, and the
   // public lists this book appears in. One request, three surfaces.
@@ -856,23 +858,12 @@ export default function BookDetailPage() {
   }
 
   /**
-   * The end of the reading loop. Finishing a book used to be silent on success
-   * — only failures spoke — so the most rewarding action in the product gave
-   * no acknowledgement and no next step. A toast with one action keeps the
-   * celebration lightweight; no modal interrupts the page.
+   * The end of the reading loop: the finish moment (rate → note → who else
+   * loved it → what next). See FinishDialog.
    */
   function celebrateFinish(bookId: string) {
     track("book_finished", {}, bookId);
-    toast.success(`Finished ${book?.volumeInfo?.title ?? "it"}.`, {
-      description: canRateRef.current
-        ? "Rate it or write a note while it's fresh."
-        : "It's on your shelf.",
-      action: {
-        label: "Write a note",
-        onClick: () => setShowDiaryEditor(true),
-      },
-      duration: 6000,
-    });
+    setShowFinish(true);
   }
 
   function handleBookshelf() {
@@ -912,6 +903,7 @@ export default function BookDetailPage() {
           setIsInBookshelf(prev);
         } else if (next) {
           celebrateFinish(canonicalId);
+          void celebrateStreakIfFirstLog(user.username);
         }
       } catch {
         toast.error("Could not update bookshelf");
@@ -961,6 +953,7 @@ export default function BookDetailPage() {
           toast.success("Saved to your TBR.", {
             description: "It'll be waiting on your home page.",
           });
+          void celebrateStreakIfFirstLog(user.username);
         }
       } catch {
         toast.error("Could not update TBR");
@@ -997,6 +990,8 @@ export default function BookDetailPage() {
       if (response.ok) {
         const data = await response.json();
         if (data.isComplete) celebrateFinish(String(book.id || book._id || book.bookId || ""));
+        // Only forward progress is a log; correcting a page count down is not.
+        if (newPagesRead > prevPagesRead) void celebrateStreakIfFirstLog(user.username);
       } else {
         setPagesRead(prevPagesRead);
         setIsInTBR(prevPagesRead > 0);
@@ -1043,7 +1038,6 @@ export default function BookDetailPage() {
   // no known page count can never accumulate logged pages. Mirrors canRateEntry
   // on the backend, which enforces it.
   const canRate = isInBookshelf || pagesRead >= MIN_PAGES_TO_RATE;
-  canRateRef.current = canRate;
 
   // Active states for segmented buttons
   const wantActive = isInTBR && !isInBookshelf && pagesRead === 0;
@@ -1510,11 +1504,12 @@ export default function BookDetailPage() {
                 </div>
               </div>
               <div className="text-center">
+                {/* The conversation beats the page count once there is one. */}
                 <div className={cn(playfair.className, "text-[1.125rem] font-extrabold")}>
-                  {pageCount > 0 ? pageCount : "—"}
+                  {social.thoughtsCount > 0 ? social.thoughtsCount : pageCount > 0 ? pageCount : "—"}
                 </div>
                 <div className="text-[0.5625rem] uppercase tracking-[0.1em] text-muted-foreground font-semibold">
-                  Pages
+                  {social.thoughtsCount > 0 ? "Thoughts" : "Pages"}
                 </div>
               </div>
             </div>
@@ -1630,7 +1625,9 @@ export default function BookDetailPage() {
                       { label: "Published", value: publishedDate ?? "—" },
                       { label: "Publisher", value: volumeInfo.publisher ?? "—" },
                       { label: "Pages", value: pageCount > 0 ? String(pageCount) : "—" },
-                      { label: "Language", value: volumeInfo.language?.toUpperCase() ?? "—" },
+                      social.thoughtsCount > 0
+                        ? { label: "Reader thoughts", value: String(social.thoughtsCount) }
+                        : { label: "Language", value: volumeInfo.language?.toUpperCase() ?? "—" },
                       {
                         label: "Categories",
                         value: volumeInfo.categories?.slice(0, 2).join(", ") ?? "—",
@@ -1829,6 +1826,8 @@ export default function BookDetailPage() {
               <FriendsProof social={social} />
               <ShelfActivity social={social} />
 
+              <ReadNowSection links={book?.read_links} slug={slug} />
+
               {/* Mobile: progress card */}
               {isAuthenticated && pageCount > 0 && (
                 <div className="md:hidden bg-card border border-border rounded-2xl p-4">
@@ -2003,6 +2002,23 @@ export default function BookDetailPage() {
       />
 
       {book && user?.username && (
+        <>
+        <FinishDialog
+          open={showFinish}
+          onOpenChange={setShowFinish}
+          bookId={String(book._id || book.bookId || book.id || "")}
+          bookTitle={book.volumeInfo.title}
+          username={user?.username ?? null}
+          userId={user?.id}
+          canRate={canRate}
+          friends={social.friends}
+          similar={similarBooks.map((sb) => {
+            const b = sb as unknown as { id?: string; _id?: string; title?: string; cover?: string; volumeInfo?: { title?: string; imageLinks?: { thumbnail?: string } } };
+            return { id: String(b.id || b._id || ""), title: b.volumeInfo?.title ?? b.title ?? "Untitled", cover: b.volumeInfo?.imageLinks?.thumbnail ?? b.cover ?? "" };
+          }).filter((b) => b.id)}
+          onWriteNote={() => setShowDiaryEditor(true)}
+          serifClass={playfair.className}
+        />
         <DiaryEditorDialog
           open={showDiaryEditor}
           onOpenChange={setShowDiaryEditor}
@@ -2038,6 +2054,7 @@ export default function BookDetailPage() {
             }
           }}
         />
+        </>
       )}
 
       {/* Add to List Dialog */}

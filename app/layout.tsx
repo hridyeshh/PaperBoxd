@@ -6,6 +6,7 @@ import { Providers } from "@/components/providers";
 import { MobileDock } from "@/components/ui/layout/mobile-dock";
 import { SiteSplash } from "@/components/ui/features/site-splash";
 import { PendingFusionRedirect } from "@/components/ui/fusion/pending-fusion";
+import { StreakTakeover } from "@/components/ui/features/streak-takeover";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -136,6 +137,7 @@ export default function RootLayout({
           <PendingFusionRedirect />
           {children}
           <MobileDock />
+          <StreakTakeover />
         </Providers>
       </body>
     </html>

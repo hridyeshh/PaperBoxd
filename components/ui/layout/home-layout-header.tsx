@@ -25,11 +25,11 @@ const pinyonScript = Pinyon_Script({
 });
 
 const NAV_ITEMS = [
-  { label: "Home",            href: "/" },
-  { label: "Diary",           href: "/diary" },
-  { label: "Find a new book", href: "/recommendations" },
-  { label: "Feed",            href: "/feed" },
-  { label: "Leaderboard",     href: "/leaderboard" },
+  // Home = your reading life, Search = your next book, People = who you
+  // trust. You (your taste) is the avatar menu.
+  { label: "Home",   href: "/" },
+  { label: "Search", href: "/search" },
+  { label: "People", href: "/activity" },
 ];
 
 const SEARCH_ITEMS: CommandItem[] = [

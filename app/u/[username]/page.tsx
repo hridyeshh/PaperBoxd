@@ -45,9 +45,8 @@ import {
   type ProfileBook,
 } from "@/lib/mock/profileBooks";
 import { DiaryEntryDialog } from "@/components/ui/dialogs/diary-entry-dialog";
-import { ShareImageDialog } from "@/components/ui/features/book-share-button";
 import { ThoughtRow } from "@/components/ui/profile/thought-row";
-import { thoughtShareImageUrl, type Thought } from "@/lib/thoughts";
+import { type Thought } from "@/lib/thoughts";
 import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
 import { Switch } from "@/components/ui/primitives/switch";
@@ -2467,7 +2466,6 @@ function DiarySection({
   onPageChange: (page: number) => void;
 }) {
   const [open, setOpen] = React.useState<{ thought: Thought; compose: boolean } | null>(null);
-  const [sharing, setSharing] = React.useState<Thought | null>(null);
 
   const totalPages = Math.ceil(entries.length / pageSize);
   const paginatedEntries = entries.slice((page - 1) * pageSize, page * pageSize);
@@ -2498,7 +2496,6 @@ function DiarySection({
               thought={thought}
               onOpen={(t) => setOpen({ thought: t, compose: false })}
               onContinue={(t) => setOpen({ thought: t, compose: true })}
-              onShare={setSharing}
               onChange={() => onRefresh?.()}
             />
           ))}
@@ -2560,14 +2557,6 @@ function DiarySection({
         />
       )}
 
-      {sharing && (
-        <ShareImageDialog
-          open
-          onOpenChange={(o) => !o && setSharing(null)}
-          imageUrl={thoughtShareImageUrl(sharing)}
-          shareTitle={`A thought by @${sharing.authorUsername}`}
-        />
-      )}
     </>
   );
 }
@@ -4110,6 +4099,17 @@ export default function UserProfilePage() {
     return (bw.pagesRead ?? 0) > 0;
   });
 
+  // "Reading now" as a status line in the header, like "listening to…".
+  const nowBook = currentlyReading[0] as (TbrBook & { pagesRead?: number; totalPages?: number }) | undefined;
+  const nowPct = nowBook?.totalPages ? Math.round(((nowBook.pagesRead ?? 0) / nowBook.totalPages) * 100) : null;
+  const readingNowLine = nowBook ? (
+    <a href={`/b/${nowBook.id}`} className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+      <span className="font-mono text-[10px] tracking-[0.18em] uppercase">Reading now</span>
+      <span className="font-semibold text-foreground truncate max-w-[220px]">{nowBook.title}</span>
+      {nowPct != null && <span className="font-mono">{nowPct}%</span>}
+    </a>
+  ) : null;
+
   return (
     <main className="min-h-screen bg-background profile-page">
       <div className="flex min-h-screen flex-col overflow-x-hidden w-full">
@@ -4183,6 +4183,7 @@ export default function UserProfilePage() {
                       &ldquo;{profileData.bio}&rdquo;
                     </p>
                   )}
+                  {readingNowLine && <div className="mb-3">{readingNowLine}</div>}
                   {/* Stats row mobile */}
                   <div className="flex bg-card border border-border rounded-xl overflow-hidden mb-3">
                     {isOwnProfile && (
@@ -4261,7 +4262,7 @@ export default function UserProfilePage() {
                   {/* Identity block */}
                   <div className="pt-2.5">
                     <div className="flex items-center gap-1.5 mb-2.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-                      <span>Reader since {profileData.birthday ? new Date(profileData.birthday).getFullYear() : new Date().getFullYear()}</span>
+                      <span>Reader since {joinedAt ? new Date(joinedAt).getFullYear() : new Date().getFullYear()}</span>
                     </div>
                     <h1 className="font-extrabold text-5xl tracking-tight leading-none mb-1">
                       {profileData.name || profileData.username}
@@ -4284,6 +4285,7 @@ export default function UserProfilePage() {
                         &ldquo;{profileData.bio}&rdquo;
                       </p>
                     )}
+                    {readingNowLine && <div className="mb-4">{readingNowLine}</div>}
                     {/* Meta row */}
                     <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap mb-4">
                       <FollowersFollowingDialog type="followers" username={profileData.username} count={followersCount} isAuthenticated={isAuthenticated} />
@@ -4557,7 +4559,7 @@ export default function UserProfilePage() {
                     <div>
                       <div className="flex items-baseline justify-between mb-4">
                         <h2 className="font-bold text-xl tracking-tight flex items-center gap-2">
-                          Currently Reading
+                          Reading now
                           <span className="text-[10px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                             {currentlyReading.length} active
                           </span>

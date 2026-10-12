@@ -194,6 +194,26 @@ function ActionButton({
   );
 }
 
+// ── Share ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Shares a thought as a link to its author's profile (thoughts have no page of
+ * their own): the OS share sheet where the browser has one, else the clipboard.
+ */
+export async function shareThoughtLink(thought: Thought) {
+  const url = `${window.location.origin}/u/${encodeURIComponent(thought.authorUsername)}`;
+  if (typeof navigator.share === "function") {
+    await navigator.share({ title: `A thought by @${thought.authorUsername}`, url }).catch(() => {/* dismissed */});
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success("Link copied");
+  } catch {
+    toast.error("Couldn't copy link");
+  }
+}
+
 // ── Row ───────────────────────────────────────────────────────────────────────
 
 export type ThoughtRowProps = {
@@ -201,11 +221,10 @@ export type ThoughtRowProps = {
   onOpen: (thought: Thought) => void;
   /** Own thoughts only: open the thread with the composer focused. */
   onContinue?: (thought: Thought) => void;
-  onShare: (thought: Thought) => void;
   onChange?: (next: Thought) => void;
 };
 
-export function ThoughtRow({ thought, onOpen, onContinue, onShare, onChange }: ThoughtRowProps) {
+export function ThoughtRow({ thought, onOpen, onContinue, onChange }: ThoughtRowProps) {
   const { user } = useAuth();
   const t = useThoughtToggles(thought, onChange);
   const text = React.useMemo(() => thoughtPlainText(thought.content), [thought.content]);
@@ -294,7 +313,7 @@ export function ThoughtRow({ thought, onOpen, onContinue, onShare, onChange }: T
             >
               <Heart className={cn("h-[18px] w-[18px] transition-transform group-active/action:scale-90", t.isLiked && "fill-current")} />
             </ActionButton>
-            <ActionButton label="Share" onClick={() => onShare(thought)}>
+            <ActionButton label="Share link" onClick={() => shareThoughtLink(thought)}>
               <Share className="h-[18px] w-[18px]" />
             </ActionButton>
           </div>

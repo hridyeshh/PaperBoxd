@@ -166,10 +166,18 @@ function CoverColumn({
 
 // ── Stage pill header ─────────────────────────────────────────────────────────
 
+const TOTAL_SUBSTEPS = 4;
+
 function StageHeader({ step }: { step: Step }) {
   const active = stageForStep(step);
   const sub = subStepForStep(step);
   const inSetup = step === "username" || step === "genres" || step === "books" || step === "readers";
+  // Overall completion across the whole flow, for the hairline track.
+  const overallPct = inSetup
+    ? ((sub - 1) / TOTAL_SUBSTEPS) * (2 / 3) * 100
+    : step === "aha-loading"
+    ? (2 / 3) * 100 + 10
+    : 100;
 
   return (
     <div className="mb-8">
@@ -179,31 +187,76 @@ function StageHeader({ step }: { step: Step }) {
           const isCurrent = i === active;
           return (
             <React.Fragment key={label}>
-              <div
+              <motion.div
+                layout
                 className={cn(
-                  "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all",
-                  isDone
-                    ? "bg-white/10 text-white/50"
-                    : isCurrent
-                    ? "bg-white text-black"
-                    : "bg-white/5 text-white/30"
+                  "relative flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium overflow-hidden"
                 )}
+                animate={{
+                  backgroundColor: isCurrent
+                    ? "rgba(255,255,255,1)"
+                    : isDone
+                    ? "rgba(255,255,255,0.1)"
+                    : "rgba(255,255,255,0.05)",
+                  color: isCurrent ? "#000" : isDone ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.3)",
+                }}
+                transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
               >
-                {isDone ? <Check className="w-3 h-3" /> : null}
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {isDone ? (
+                    <motion.span
+                      key="check"
+                      initial={{ scale: 0, rotate: -90 }}
+                      animate={{ scale: 1, rotate: 0 }}
+                      exit={{ scale: 0 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                    >
+                      <Check className="w-3 h-3" />
+                    </motion.span>
+                  ) : null}
+                </AnimatePresence>
                 {label}
-              </div>
+              </motion.div>
               {i < STAGE_LABELS.length - 1 && (
-                <div className="w-4 h-px bg-white/20" />
+                <div className="relative w-4 h-px bg-white/15 overflow-hidden">
+                  <motion.div
+                    className="absolute inset-y-0 left-0 bg-white/50"
+                    initial={false}
+                    animate={{ width: i < active ? "100%" : "0%" }}
+                    transition={{ duration: 0.45, ease: [0.32, 0, 0.16, 1] }}
+                  />
+                </div>
               )}
             </React.Fragment>
           );
         })}
       </div>
-      {inSetup && (
-        <p className="text-[11px] text-white/30 tracking-wider uppercase font-medium">
-          Step {sub} of 4
-        </p>
-      )}
+
+      {/* Hairline progress across the whole flow */}
+      <div className="h-[3px] w-full rounded-full bg-white/[0.06] overflow-hidden mb-3">
+        <motion.div
+          className="h-full rounded-full"
+          style={{ background: "linear-gradient(90deg, rgba(255,255,255,0.5), rgba(255,255,255,0.95))" }}
+          initial={false}
+          animate={{ width: `${Math.min(overallPct, 100)}%` }}
+          transition={{ duration: 0.5, ease: [0.32, 0, 0.16, 1] }}
+        />
+      </div>
+
+      <AnimatePresence mode="wait">
+        {inSetup && (
+          <motion.p
+            key={sub}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 6 }}
+            transition={{ duration: 0.2 }}
+            className="text-[11px] text-white/30 tracking-wider uppercase font-medium"
+          >
+            Step {sub} of {TOTAL_SUBSTEPS}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -264,12 +317,6 @@ function UsernameStep({
     }
   };
 
-  const statusIcon = () => {
-    if (status === "checking") return <Loader2 className="w-3.5 h-3.5 animate-spin text-white/40" />;
-    if (status === "available") return <Check className="w-3.5 h-3.5 text-emerald-400" />;
-    return null;
-  };
-
   const statusText = () => {
     if (status === "taken") return <span className="text-rose-400">Already taken</span>;
     if (status === "invalid") return <span className="text-white/40">3–30 chars, lowercase, _ or -</span>;
@@ -280,66 +327,122 @@ function UsernameStep({
   return (
     <motion.div
       key="username"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -16 }}
-      transition={{ duration: 0.35, ease: [0.32, 0, 0.16, 1] }}
+      initial={{ opacity: 0, y: 24, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      exit={{ opacity: 0, y: -16, filter: "blur(4px)" }}
+      transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
     >
-      <h2
+      <motion.h2
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05, duration: 0.3 }}
         className={cn(
           "text-3xl font-bold text-white mb-2",
           playfair.className
         )}
       >
         Pick your handle
-      </h2>
-      <p className="text-sm text-white/50 mb-8">
+      </motion.h2>
+      <motion.p
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1, duration: 0.3 }}
+        className="text-sm text-white/50 mb-8"
+      >
         This is how others will find and follow you.
-      </p>
+      </motion.p>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <motion.form
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15, duration: 0.3 }}
+        onSubmit={handleSubmit}
+        className="space-y-6"
+      >
         <div className="space-y-2">
           <Label htmlFor="username" className="text-white/70 text-xs uppercase tracking-wider">
             Username
           </Label>
-          <div className="relative">
+          <motion.div
+            className="relative rounded-md"
+            animate={
+              status === "taken"
+                ? { x: [0, -6, 6, -4, 4, 0] }
+                : { x: 0 }
+            }
+            transition={{ duration: 0.4 }}
+          >
             <Input
               id="username"
               value={value}
               onChange={(e) => setValue(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
               placeholder="yourhandle"
               disabled={isSubmitting}
+              autoFocus
               className={cn(
                 "bg-white/5 border-white/10 text-white placeholder:text-white/20",
                 "focus-visible:border-white/40 focus-visible:ring-0 focus-visible:ring-offset-0",
-                "pr-8",
+                "transition-colors duration-200 pr-8",
                 status === "taken" && "border-rose-500/50",
                 status === "available" && "border-emerald-500/40",
               )}
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2">
-              {statusIcon()}
+              <AnimatePresence mode="wait">
+                {status === "checking" && (
+                  <motion.span key="checking" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white/40" />
+                  </motion.span>
+                )}
+                {status === "available" && (
+                  <motion.span
+                    key="available"
+                    initial={{ opacity: 0, scale: 0.4, rotate: -90 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                    exit={{ opacity: 0, scale: 0.4 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                  >
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
+          </motion.div>
+          <div className="text-xs h-4">
+            <AnimatePresence mode="wait">
+              {statusText() && (
+                <motion.div
+                  key={status}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.15 }}
+                >
+                  {statusText()}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-          <div className="text-xs h-4">{statusText()}</div>
         </div>
 
-        <Button
-          type="submit"
-          disabled={status !== "available" || isSubmitting}
-          className={cn(
-            "w-full h-11 rounded-full font-medium text-sm",
-            "bg-white text-black hover:bg-white/90",
-            "disabled:bg-white/10 disabled:text-white/30",
-          )}
-        >
-          {isSubmitting ? (
-            <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Setting up...</>
-          ) : (
-            <><span>Continue</span><ChevronRight className="w-4 h-4 ml-1" /></>
-          )}
-        </Button>
-      </form>
+        <motion.div whileHover={{ scale: status === "available" ? 1.01 : 1 }} whileTap={{ scale: status === "available" ? 0.98 : 1 }}>
+          <Button
+            type="submit"
+            disabled={status !== "available" || isSubmitting}
+            className={cn(
+              "w-full h-11 rounded-full font-medium text-sm transition-colors",
+              "bg-white text-black hover:bg-white/90",
+              "disabled:bg-white/10 disabled:text-white/30",
+            )}
+          >
+            {isSubmitting ? (
+              <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Setting up...</>
+            ) : (
+              <><span>Continue</span><ChevronRight className="w-4 h-4 ml-1" /></>
+            )}
+          </Button>
+        </motion.div>
+      </motion.form>
     </motion.div>
   );
 }
@@ -361,13 +464,15 @@ function GenresStep({
     );
   };
 
+  const remaining = Math.max(0, 3 - selected.length);
+
   return (
     <motion.div
       key="genres"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -16 }}
-      transition={{ duration: 0.35, ease: [0.32, 0, 0.16, 1] }}
+      initial={{ opacity: 0, y: 24, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      exit={{ opacity: 0, y: -16, filter: "blur(4px)" }}
+      transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
     >
       <h2 className={cn("text-3xl font-bold text-white mb-2", playfair.className)}>
         What do you love?
@@ -376,46 +481,85 @@ function GenresStep({
         Pick at least 3 genres — we&apos;ll use these to find books you&apos;ll actually read.
       </p>
 
-      <div className="flex flex-wrap gap-2 mb-8">
+      <motion.div
+        className="flex flex-wrap gap-2 mb-8"
+        initial="hidden"
+        animate="show"
+        variants={{
+          hidden: {},
+          show: { transition: { staggerChildren: 0.028 } },
+        }}
+      >
         {GENRES.map((g) => {
           const active = selected.includes(g.id);
           return (
-            <button
+            <motion.button
               key={g.id}
               type="button"
               onClick={() => toggle(g.id)}
+              variants={{
+                hidden: { opacity: 0, y: 10, scale: 0.9 },
+                show: { opacity: 1, y: 0, scale: 1 },
+              }}
+              transition={{ type: "spring", stiffness: 420, damping: 28 }}
+              whileHover={{ scale: active ? 1 : 1.04 }}
+              whileTap={{ scale: 0.94 }}
+              animate={active ? { scale: [1, 1.08, 1] } : undefined}
               className={cn(
-                "px-4 py-2 rounded-full text-sm font-medium border transition-all duration-150",
+                "px-4 py-2 rounded-full text-sm font-medium border",
                 active
                   ? "bg-white text-black border-white"
-                  : "bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white/80 hover:border-white/20"
+                  : "bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white/80 hover:border-white/20 transition-colors duration-150"
               )}
             >
-              {active && <Check className="w-3 h-3 inline mr-1.5 -mt-0.5" />}
+              <AnimatePresence mode="popLayout" initial={false}>
+                {active && (
+                  <motion.span
+                    key="check"
+                    initial={{ width: 0, opacity: 0 }}
+                    animate={{ width: "auto", opacity: 1 }}
+                    exit={{ width: 0, opacity: 0 }}
+                    className="inline-flex overflow-hidden align-middle"
+                  >
+                    <Check className="w-3 h-3 mr-1.5" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
               {g.label}
-            </button>
+            </motion.button>
           );
         })}
-      </div>
+      </motion.div>
 
       <div className="flex items-center justify-between mb-4">
-        <span className="text-xs text-white/30">
-          {selected.length}/15 selected {selected.length < 3 ? `(${3 - selected.length} more needed)` : ""}
-        </span>
+        <AnimatePresence mode="wait">
+          <motion.span
+            key={selected.length}
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.15 }}
+            className="text-xs text-white/30"
+          >
+            {selected.length}/15 selected {remaining > 0 ? `(${remaining} more needed)` : ""}
+          </motion.span>
+        </AnimatePresence>
       </div>
 
-      <Button
-        onClick={onNext}
-        disabled={selected.length < 3}
-        className={cn(
-          "w-full h-11 rounded-full font-medium text-sm",
-          "bg-white text-black hover:bg-white/90",
-          "disabled:bg-white/10 disabled:text-white/30",
-        )}
-      >
-        <span>Continue</span>
-        <ChevronRight className="w-4 h-4 ml-1" />
-      </Button>
+      <motion.div whileHover={{ scale: remaining === 0 ? 1.01 : 1 }} whileTap={{ scale: remaining === 0 ? 0.98 : 1 }}>
+        <Button
+          onClick={onNext}
+          disabled={selected.length < 3}
+          className={cn(
+            "w-full h-11 rounded-full font-medium text-sm transition-colors",
+            "bg-white text-black hover:bg-white/90",
+            "disabled:bg-white/10 disabled:text-white/30",
+          )}
+        >
+          <span>Continue</span>
+          <ChevronRight className="w-4 h-4 ml-1" />
+        </Button>
+      </motion.div>
     </motion.div>
   );
 }
@@ -494,10 +638,10 @@ function BooksStep({
   return (
     <motion.div
       key="books"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -16 }}
-      transition={{ duration: 0.35, ease: [0.32, 0, 0.16, 1] }}
+      initial={{ opacity: 0, y: 24, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      exit={{ opacity: 0, y: -16, filter: "blur(4px)" }}
+      transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
     >
       <h2 className={cn("text-3xl font-bold text-white mb-2", playfair.className)}>
         Books you love
@@ -510,19 +654,37 @@ function BooksStep({
       <div className="flex gap-2 mb-5 min-h-[72px]">
         {Array.from({ length: MAX_PICKS }).map((_, i) => {
           const b = picks[i];
-          return b ? (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => toggle(b)}
-              title={`Remove ${b.title}`}
-              className="relative w-12 h-[72px] rounded-md overflow-hidden ring-2 ring-white shadow-lg"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={b.cover} alt={b.title} className="w-full h-full object-cover" />
-            </button>
-          ) : (
-            <div key={i} className="w-12 h-[72px] rounded-md border border-dashed border-white/15 bg-white/[0.03]" />
+          return (
+            <div key={i} className="relative w-12 h-[72px]">
+              <AnimatePresence mode="popLayout">
+                {b ? (
+                  <motion.button
+                    key={b.id}
+                    layout
+                    type="button"
+                    onClick={() => toggle(b)}
+                    title={`Remove ${b.title}`}
+                    initial={{ opacity: 0, scale: 0.4, rotate: -8 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                    exit={{ opacity: 0, scale: 0.4, rotate: 8 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                    whileHover={{ scale: 1.06, rotate: -2 }}
+                    className="absolute inset-0 rounded-md overflow-hidden ring-2 ring-white shadow-lg shadow-black/40"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={b.cover} alt={b.title} className="w-full h-full object-cover" />
+                  </motion.button>
+                ) : (
+                  <motion.div
+                    key="empty"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute inset-0 rounded-md border border-dashed border-white/15 bg-white/[0.03]"
+                  />
+                )}
+              </AnimatePresence>
+            </div>
           );
         })}
       </div>
@@ -543,52 +705,90 @@ function BooksStep({
       <div className="grid grid-cols-4 gap-2 mb-6 min-h-[120px]">
         {loadingSuggestions && grid.length === 0 ? (
           Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="rounded-md bg-white/5 animate-pulse" style={{ aspectRatio: "2/3" }} />
+            <motion.div
+              key={i}
+              className="rounded-md bg-white/5 animate-pulse"
+              style={{ aspectRatio: "2/3" }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: i * 0.03 }}
+            />
           ))
         ) : (
-          grid.slice(0, 12).map((b) => {
-            const active = isPicked(b.id);
-            return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => toggle(b)}
-                title={`${b.title}${b.author ? ` — ${b.author}` : ""}`}
-                className={cn(
-                  "relative rounded-md overflow-hidden transition-all",
-                  active ? "ring-2 ring-white scale-[0.97]" : "ring-1 ring-white/10 hover:ring-white/40"
-                )}
-                style={{ aspectRatio: "2/3" }}
-              >
-                {b.cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={b.cover} alt={b.title} className="w-full h-full object-cover" loading="lazy" />
-                ) : (
-                  <div className="w-full h-full bg-white/5 p-1.5 text-[10px] leading-tight text-white/60 text-left">
-                    {b.title}
-                  </div>
-                )}
-                {active && (
-                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                    <Check className="w-5 h-5 text-white" />
-                  </div>
-                )}
-              </button>
-            );
-          })
+          <motion.div
+            className="contents"
+            initial="hidden"
+            animate="show"
+            variants={{ hidden: {}, show: { transition: { staggerChildren: 0.035 } } }}
+          >
+            {grid.slice(0, 12).map((b) => {
+              const active = isPicked(b.id);
+              return (
+                <motion.button
+                  key={b.id}
+                  type="button"
+                  onClick={() => toggle(b)}
+                  title={`${b.title}${b.author ? ` — ${b.author}` : ""}`}
+                  variants={{
+                    hidden: { opacity: 0, y: 12, scale: 0.9 },
+                    show: { opacity: 1, y: 0, scale: 1 },
+                  }}
+                  transition={{ type: "spring", stiffness: 380, damping: 28 }}
+                  whileHover={{ scale: active ? 0.97 : 1.05, y: active ? 0 : -2 }}
+                  whileTap={{ scale: 0.93 }}
+                  animate={active ? { scale: 0.97 } : { scale: 1 }}
+                  className={cn(
+                    "relative rounded-md overflow-hidden shadow-md shadow-black/20",
+                    active ? "ring-2 ring-white" : "ring-1 ring-white/10 hover:ring-white/40 transition-[box-shadow]"
+                  )}
+                  style={{ aspectRatio: "2/3" }}
+                >
+                  {b.cover ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={b.cover} alt={b.title} className="w-full h-full object-cover" loading="lazy" />
+                  ) : (
+                    <div className="w-full h-full bg-white/5 p-1.5 text-[10px] leading-tight text-white/60 text-left">
+                      {b.title}
+                    </div>
+                  )}
+                  <AnimatePresence>
+                    {active && (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="absolute inset-0 bg-black/40 flex items-center justify-center"
+                      >
+                        <motion.div
+                          initial={{ scale: 0, rotate: -90 }}
+                          animate={{ scale: 1, rotate: 0 }}
+                          transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                          className="w-6 h-6 rounded-full bg-white flex items-center justify-center"
+                        >
+                          <Check className="w-3.5 h-3.5 text-black" />
+                        </motion.div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
+              );
+            })}
+          </motion.div>
         )}
       </div>
 
-      <Button
-        onClick={onNext}
-        className={cn(
-          "w-full h-11 rounded-full font-medium text-sm",
-          "bg-white text-black hover:bg-white/90",
-        )}
-      >
-        <span>{picks.length > 0 ? "Continue" : "Skip for now"}</span>
-        <ChevronRight className="w-4 h-4 ml-1" />
-      </Button>
+      <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}>
+        <Button
+          onClick={onNext}
+          className={cn(
+            "w-full h-11 rounded-full font-medium text-sm",
+            "bg-white text-black hover:bg-white/90",
+          )}
+        >
+          <span>{picks.length > 0 ? "Continue" : "Skip for now"}</span>
+          <ChevronRight className="w-4 h-4 ml-1" />
+        </Button>
+      </motion.div>
 
       {/* Goodreads import — secondary path, same step */}
       <input
@@ -635,10 +835,10 @@ function ReadersStep({
   return (
     <motion.div
       key="readers"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -16 }}
-      transition={{ duration: 0.35, ease: [0.32, 0, 0.16, 1] }}
+      initial={{ opacity: 0, y: 24, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      exit={{ opacity: 0, y: -16, filter: "blur(4px)" }}
+      transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
     >
       <h2 className={cn("text-3xl font-bold text-white mb-2", playfair.className)}>
         Readers to follow
@@ -650,67 +850,108 @@ function ReadersStep({
       <div className="space-y-2 mb-6 min-h-[160px]">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-14 rounded-xl bg-white/5 animate-pulse" />
+            <motion.div
+              key={i}
+              className="h-14 rounded-xl bg-white/5 animate-pulse"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: i * 0.05 }}
+            />
           ))
         ) : readers.length === 0 ? (
-          <p className="text-sm text-white/40 py-6 text-center">
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="text-sm text-white/40 py-6 text-center"
+          >
             You&apos;re early — no readers to suggest yet. You can find people from search any time.
-          </p>
+          </motion.p>
         ) : (
-          readers.map((r) => {
-            const done = followed.has(r.username);
-            return (
-              <div
-                key={r.id}
-                className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5"
-              >
-                <div className="w-9 h-9 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
-                  {r.avatar_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={r.avatar_url} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-white/60 uppercase">
-                      {(r.name || r.username).slice(0, 1)}
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-white truncate">{r.name || r.username}</p>
-                  <p className="text-xs text-white/40 truncate">
-                    {r.reason}
-                    {r.books_read_count > 0 ? ` · ${r.books_read_count} read` : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={done}
-                  onClick={() => onFollow(r)}
-                  className={cn(
-                    "flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-all",
-                    done
-                      ? "bg-white/10 text-white/50"
-                      : "bg-white text-black hover:bg-white/90"
-                  )}
+          <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06 } } }}
+            className="space-y-2"
+          >
+            {readers.map((r) => {
+              const done = followed.has(r.username);
+              return (
+                <motion.div
+                  key={r.id}
+                  variants={{
+                    hidden: { opacity: 0, x: -14 },
+                    show: { opacity: 1, x: 0 },
+                  }}
+                  transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                  className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5"
                 >
-                  {done ? <Check className="w-3 h-3" /> : <UserPlus className="w-3 h-3" />}
-                  {done ? "Following" : "Follow"}
-                </button>
-              </div>
-            );
-          })
+                  <div className="w-9 h-9 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
+                    {r.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.avatar_url} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs text-white/60 uppercase">
+                        {(r.name || r.username).slice(0, 1)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-white truncate">{r.name || r.username}</p>
+                    <p className="text-xs text-white/40 truncate">
+                      {r.reason}
+                      {r.books_read_count > 0 ? ` · ${r.books_read_count} read` : ""}
+                    </p>
+                  </div>
+                  <motion.button
+                    type="button"
+                    disabled={done}
+                    onClick={() => onFollow(r)}
+                    whileHover={{ scale: done ? 1 : 1.05 }}
+                    whileTap={{ scale: done ? 1 : 0.92 }}
+                    className={cn(
+                      "flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium",
+                      done
+                        ? "bg-white/10 text-white/50"
+                        : "bg-white text-black hover:bg-white/90 transition-colors"
+                    )}
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      {done ? (
+                        <motion.span
+                          key="following"
+                          initial={{ opacity: 0, scale: 0.6 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                          className="flex items-center gap-1"
+                        >
+                          <Check className="w-3 h-3" /> Following
+                        </motion.span>
+                      ) : (
+                        <motion.span key="follow" className="flex items-center gap-1">
+                          <UserPlus className="w-3 h-3" /> Follow
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
+                </motion.div>
+              );
+            })}
+          </motion.div>
         )}
       </div>
 
-      <Button
-        onClick={onNext}
-        className={cn(
-          "w-full h-11 rounded-full font-medium text-sm",
-          "bg-white text-black hover:bg-white/90",
-        )}
-      >
-        <span>{followed.size > 0 ? "Continue" : "Skip for now"}</span>
-        <ChevronRight className="w-4 h-4 ml-1" />
-      </Button>
+      <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}>
+        <Button
+          onClick={onNext}
+          className={cn(
+            "w-full h-11 rounded-full font-medium text-sm",
+            "bg-white text-black hover:bg-white/90",
+          )}
+        >
+          <span>{followed.size > 0 ? "Continue" : "Skip for now"}</span>
+          <ChevronRight className="w-4 h-4 ml-1" />
+        </Button>
+      </motion.div>
     </motion.div>
   );
 }
@@ -729,7 +970,7 @@ function AhaLoadingStep() {
   React.useEffect(() => {
     const t = setInterval(() => {
       setMsgIdx((i) => (i + 1) % messages.length);
-    }, 1200);
+    }, 1100);
     return () => clearInterval(t);
   }, [messages.length]);
 
@@ -742,11 +983,34 @@ function AhaLoadingStep() {
       transition={{ duration: 0.4, ease: [0.32, 0, 0.16, 1] }}
       className="flex flex-col items-center justify-center text-center py-12"
     >
-      <div className="relative mb-8">
-        <div className="w-20 h-20 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
-          <BookOpen className="w-8 h-8 text-white/60" />
-        </div>
-        <div className="absolute -inset-1 rounded-2xl border border-white/20 animate-ping opacity-30" />
+      <div className="relative mb-8 w-24 h-24 flex items-center justify-center">
+        {/* Breathing glow */}
+        <motion.div
+          className="absolute inset-0 rounded-full"
+          style={{ background: "radial-gradient(circle, rgba(255,255,255,0.12), transparent 70%)" }}
+          animate={{ scale: [0.9, 1.15, 0.9], opacity: [0.5, 0.9, 0.5] }}
+          transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+        {/* Outer rotating ring, dashed */}
+        <motion.div
+          className="absolute inset-0 rounded-full border border-dashed border-white/25"
+          animate={{ rotate: 360 }}
+          transition={{ duration: 6, repeat: Infinity, ease: "linear" }}
+        />
+        {/* Inner counter-rotating ring */}
+        <motion.div
+          className="absolute inset-3 rounded-full border-t border-white/50"
+          animate={{ rotate: -360 }}
+          transition={{ duration: 2.4, repeat: Infinity, ease: "linear" }}
+        />
+        {/* Icon core, gentle breathing */}
+        <motion.div
+          className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center backdrop-blur-sm"
+          animate={{ scale: [1, 1.06, 1] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <BookOpen className="w-6 h-6 text-white/70" />
+        </motion.div>
       </div>
 
       <h2 className={cn("text-3xl font-bold text-white mb-3", playfair.className)}>
@@ -760,11 +1024,26 @@ function AhaLoadingStep() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.3 }}
-          className="text-sm text-white/50"
+          className="text-sm text-white/50 mb-5"
         >
           {messages[msgIdx]}
         </motion.p>
       </AnimatePresence>
+
+      {/* Progress dots */}
+      <div className="flex items-center gap-1.5">
+        {messages.map((_, i) => (
+          <motion.div
+            key={i}
+            className="h-1.5 rounded-full bg-white"
+            animate={{
+              width: i === msgIdx ? 18 : 6,
+              opacity: i === msgIdx ? 1 : 0.25,
+            }}
+            transition={{ duration: 0.3, ease: [0.32, 0, 0.16, 1] }}
+          />
+        ))}
+      </div>
     </motion.div>
   );
 }
@@ -792,66 +1071,109 @@ function AhaRevealStep({
       exit={{ opacity: 0, y: -16 }}
       transition={{ duration: 0.45, ease: [0.32, 0, 0.16, 1] }}
     >
-      <p className="text-xs text-white/40 uppercase tracking-widest font-medium mb-4">
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.1 }}
+        className="text-xs text-white/40 uppercase tracking-widest font-medium mb-4"
+      >
         Your first recommendation
-      </p>
-      <h2 className={cn("text-3xl font-bold text-white mb-8", playfair.className)}>
+      </motion.p>
+      <motion.h2
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15, duration: 0.3 }}
+        className={cn("text-3xl font-bold text-white mb-8", playfair.className)}
+      >
         We think you&apos;ll love this.
-      </h2>
+      </motion.h2>
 
-      <div className="flex gap-5 mb-8">
-        {/* Book cover */}
-        <div
-          className="flex-shrink-0 rounded-lg overflow-hidden shadow-2xl"
-          style={{ width: 100, height: 150 }}
-        >
-          {book.cover ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={book.cover}
-              alt={book.title}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full bg-white/5 flex items-center justify-center">
-              <BookOpen className="w-8 h-8 text-white/20" />
-            </div>
-          )}
+      <div className="flex gap-5 mb-8 items-center">
+        {/* Book cover — cinematic entrance with glow */}
+        <div className="relative flex-shrink-0" style={{ width: 100, height: 150 }}>
+          <motion.div
+            className="absolute -inset-4 rounded-2xl"
+            style={{ background: "radial-gradient(circle, rgba(255,255,255,0.18), transparent 70%)" }}
+            initial={{ opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.15, duration: 0.6 }}
+          />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={book.id}
+              initial={{ opacity: 0, scale: 0.6, rotate: -10, y: 20 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0, y: 0 }}
+              exit={{ opacity: 0, scale: 0.85, rotate: 6 }}
+              transition={{ type: "spring", stiffness: 260, damping: 20 }}
+              className="relative w-full h-full rounded-lg overflow-hidden shadow-2xl shadow-black/60"
+            >
+              {book.cover ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={book.cover}
+                  alt={book.title}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-white/5 flex items-center justify-center">
+                  <BookOpen className="w-8 h-8 text-white/20" />
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Book info */}
-        <div className="flex flex-col justify-center">
-          <h3 className={cn("text-xl font-semibold text-white leading-tight mb-1", playfair.className)}>
-            {book.title}
-          </h3>
-          <p className="text-sm text-white/50">{book.author}</p>
-        </div>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={book.id}
+            initial={{ opacity: 0, x: 12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -8 }}
+            transition={{ delay: 0.1, duration: 0.3 }}
+            className="flex flex-col justify-center"
+          >
+            <h3 className={cn("text-xl font-semibold text-white leading-tight mb-1", playfair.className)}>
+              {book.title}
+            </h3>
+            <p className="text-sm text-white/50">{book.author}</p>
+          </motion.div>
+        </AnimatePresence>
       </div>
 
-      <div className="space-y-3">
-        <Button
-          onClick={onAddToShelf}
-          disabled={isAdding}
-          className={cn(
-            "w-full h-11 rounded-full font-medium text-sm",
-            "bg-white text-black hover:bg-white/90",
-            "disabled:bg-white/10 disabled:text-white/30",
-          )}
-        >
-          {isAdding ? (
-            <><Loader2 className="w-4 h-4 animate-spin mr-2" />Adding...</>
-          ) : (
-            "Save to my shelves"
-          )}
-        </Button>
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.3, duration: 0.35 }}
+        className="space-y-3"
+      >
+        <motion.div whileHover={{ scale: isAdding ? 1 : 1.01 }} whileTap={{ scale: isAdding ? 1 : 0.98 }}>
+          <Button
+            onClick={onAddToShelf}
+            disabled={isAdding}
+            className={cn(
+              "w-full h-11 rounded-full font-medium text-sm",
+              "bg-white text-black hover:bg-white/90",
+              "disabled:bg-white/10 disabled:text-white/30",
+            )}
+          >
+            {isAdding ? (
+              <><Loader2 className="w-4 h-4 animate-spin mr-2" />Adding...</>
+            ) : (
+              "Save to my shelves"
+            )}
+          </Button>
+        </motion.div>
 
-        <Button
-          variant="ghost"
-          onClick={onShowAnother}
-          className="w-full h-11 rounded-full text-white/60 hover:text-white hover:bg-white/5 text-sm font-medium"
-        >
-          Show me another
-        </Button>
+        <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}>
+          <Button
+            variant="ghost"
+            onClick={onShowAnother}
+            className="w-full h-11 rounded-full text-white/60 hover:text-white hover:bg-white/5 text-sm font-medium"
+          >
+            Show me another
+          </Button>
+        </motion.div>
 
         <button
           type="button"
@@ -861,7 +1183,7 @@ function AhaRevealStep({
           <SkipForward className="w-3 h-3 inline mr-1 -mt-0.5" />
           Skip to home
         </button>
-      </div>
+      </motion.div>
     </motion.div>
   );
 }
@@ -1092,12 +1414,19 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
         className="relative hidden lg:block flex-shrink-0 overflow-hidden"
         style={{ width: "52%", background: "#080808" }}
       >
-        <div className="absolute inset-0 flex gap-2 px-2">
+        <motion.div
+          className="absolute inset-0 flex gap-2 px-2"
+          animate={{
+            scale: step === "aha-loading" || step === "aha-reveal" ? 1.06 : 1,
+            filter: step === "aha-loading" || step === "aha-reveal" ? "brightness(1.15)" : "brightness(1)",
+          }}
+          transition={{ duration: 1.2, ease: [0.32, 0, 0.16, 1] }}
+        >
           <CoverColumn direction="up" speed={55} covers={col1} />
           <CoverColumn direction="down" speed={70} covers={col2} />
           <CoverColumn direction="up" speed={44} covers={col3} />
           <CoverColumn direction="down" speed={62} covers={col4} />
-        </div>
+        </motion.div>
         {/* Fades */}
         <div className="absolute inset-x-0 top-0 h-28 pointer-events-none z-10"
           style={{ background: "linear-gradient(to bottom, #080808, transparent)" }} />

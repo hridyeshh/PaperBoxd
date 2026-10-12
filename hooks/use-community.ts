@@ -39,6 +39,18 @@ export type CommunityReader = {
   favoriteCovers: string[];
 };
 
+/** One "Right Now on Paperboxd" event; headline is server-authored. */
+export type NowCard = {
+  kind: "started_today" | "surging" | "list_rising" | "thought_hot" | "milestone";
+  headline: string;
+  count: number;
+  book: CommunityBook | null;
+  listId: string | null;
+  thoughtId: string | null;
+  username: string | null;
+  excerpt: string | null;
+};
+
 export type Community = {
   trendingBooks: CommunityBook[];
   popularBooks: CommunityBook[];
@@ -48,6 +60,8 @@ export type Community = {
   activity: WebActivity[];
   lists: CommunityList[];
   readers: CommunityReader[];
+  /** Empty when too little is happening; show `activity` instead. */
+  now: NowCard[];
 };
 
 const EMPTY: Community = {
@@ -59,6 +73,7 @@ const EMPTY: Community = {
   activity: [],
   lists: [],
   readers: [],
+  now: [],
 };
 
 export function useCommunity(enabled = true): { community: Community; loaded: boolean } {

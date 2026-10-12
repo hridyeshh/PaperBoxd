@@ -7,17 +7,15 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Loader2, ArrowLeft, Eye, EyeOff, Check } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/primitives/button";
-import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "@/components/ui/auth/auth-shell";
-import { AnimatedGridPattern } from "@/components/ui/shared/animated-grid-pattern";
 import { PasswordInput } from "@/components/ui/auth/password-input-2";
+import { AuthInput, AuthPrimaryButton, AuthGhostButton, authInputClass } from "@/components/ui/auth/auth-kit";
 
 const resetPasswordSchema = z
   .object({
@@ -72,14 +70,8 @@ function ResetPasswordForm() {
     try {
       const response = await fetch("/api/auth/reset-password", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          token,
-          email,
-          newPassword: data.password,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, email, newPassword: data.password }),
       });
 
       const result = await response.json();
@@ -103,171 +95,128 @@ function ResetPasswordForm() {
 
   if (!token || !email) {
     return (
-      <main className="relative min-h-screen overflow-hidden bg-background">
-        <AnimatedGridPattern
-          numSquares={120}
-          maxOpacity={0.08}
-          duration={4}
-          repeatDelay={0.75}
-          className="text-slate-500 dark:text-slate-400"
-        />
-        <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-12">
-          <AuthShell 
-            title="Invalid Reset Link" 
-            description="This password reset link is invalid or has expired."
-            badge={undefined}
-            sideContent={undefined}
-          >
-            <div className="space-y-4 text-center">
-              <p className="text-sm text-muted-foreground">
-                Please request a new password reset link.
-              </p>
-              <Link href="/auth/forgot-password">
-                <Button variant="outline" className="w-full">
-                  Request New Link
-                </Button>
-              </Link>
-              <Link
-                href="/auth"
-                className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
-              >
-                <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to Sign In
-              </Link>
-            </div>
-          </AuthShell>
-        </div>
+      <main className="relative min-h-screen overflow-hidden">
+        <AuthShell
+          title="Invalid reset link"
+          description="This password reset link is invalid or has expired."
+          badge={undefined}
+          sideContent={undefined}
+        >
+          <div className="space-y-3 text-center">
+            <p className="text-sm text-white/50">Please request a new password reset link.</p>
+            <Link href="/auth/forgot-password">
+              <AuthGhostButton type="button" className="border border-white/10">
+                Request new link
+              </AuthGhostButton>
+            </Link>
+            <Link
+              href="/auth"
+              className="inline-flex items-center text-sm text-white/40 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back to sign in
+            </Link>
+          </div>
+        </AuthShell>
       </main>
     );
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-background">
-      <AnimatedGridPattern
-        numSquares={120}
-        maxOpacity={0.08}
-        duration={4}
-        repeatDelay={0.75}
-        className="text-slate-500 dark:text-slate-400"
-      />
-      <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-12">
-        <AuthShell
-          title="Reset Your Password"
-          description="Enter your new password below."
-          badge={undefined}
-          sideContent={undefined}
+    <main className="relative min-h-screen overflow-hidden">
+      <AuthShell
+        title="Reset your password"
+        description="Enter your new password below."
+        badge={undefined}
+        sideContent={undefined}
+      >
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.32, 0, 0.16, 1] }}
         >
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
-            className="space-y-6"
-          >
-            {isSuccess ? (
-              <div className="space-y-4 text-center">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 dark:bg-green-900">
-                  <svg
-                    className="h-8 w-8 text-green-600 dark:text-green-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                </div>
-                <div className="space-y-2">
-                  <h2 className="text-xl font-semibold">Password Reset Successful</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Redirecting to sign in...
-                  </p>
-                </div>
+          {isSuccess ? (
+            <div className="space-y-4 text-center py-4">
+              <motion.div
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 380, damping: 22 }}
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10"
+              >
+                <Check className="h-6 w-6 text-emerald-400" />
+              </motion.div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-semibold text-white">Password reset successful</h2>
+                <p className="text-sm text-white/50">Redirecting to sign in...</p>
               </div>
-            ) : (
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="password">New Password</Label>
-                  <PasswordInput
-                    id="password"
-                    placeholder="Enter your new password"
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+              <div className="space-y-2">
+                <Label htmlFor="password" className="text-white/70 text-xs uppercase tracking-wider">
+                  New password
+                </Label>
+                <PasswordInput
+                  id="password"
+                  placeholder="Enter your new password"
+                  disabled={isLoading}
+                  inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                  strengthLabel="Strength"
+                  showStrengthLabel={false}
+                  wrapperClassName="space-y-2.5"
+                  {...register("password")}
+                />
+                {errors.password ? <p className="text-xs text-rose-400">{errors.password.message}</p> : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword" className="text-white/70 text-xs uppercase tracking-wider">
+                  Confirm new password
+                </Label>
+                <div className="relative">
+                  <AuthInput
+                    id="confirmPassword"
+                    type={showConfirmPassword ? "text" : "password"}
+                    placeholder="Confirm your new password"
                     disabled={isLoading}
-                    inputClassName={cn(
-                      "border border-border bg-background/95 focus-visible:border-black",
-                      errors.password && "border-destructive focus-visible:ring-destructive"
-                    )}
-                    strengthLabel="Must contain"
-                    wrapperClassName="space-y-2"
-                    {...register("password")}
+                    invalid={!!errors.confirmPassword}
+                    className="pr-10"
+                    {...register("confirmPassword")}
                   />
-                  {errors.password ? (
-                    <p className="text-xs text-destructive">
-                      {errors.password.message}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">Confirm New Password</Label>
-                  <div className="relative">
-                    <Input
-                      id="confirmPassword"
-                      type={showConfirmPassword ? "text" : "password"}
-                      placeholder="Confirm your new password"
-                      disabled={isLoading}
-                      className={cn(
-                        "pr-10 border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                        errors.confirmPassword && "border-destructive"
-                      )}
-                      {...register("confirmPassword")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                  {errors.confirmPassword ? (
-                    <p className="text-xs text-destructive">
-                      {errors.confirmPassword.message}
-                    </p>
-                  ) : null}
-                </div>
-
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Resetting...
-                    </>
-                  ) : (
-                    "Reset Password"
-                  )}
-                </Button>
-
-                <div className="text-center">
-                  <Link
-                    href="/auth"
-                    className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition-colors"
                   >
-                    <ArrowLeft className="mr-2 h-4 w-4" />
-                    Back to Sign In
-                  </Link>
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
-              </form>
-            )}
-          </motion.div>
-        </AuthShell>
-      </div>
+                {errors.confirmPassword ? (
+                  <p className="text-xs text-rose-400">{errors.confirmPassword.message}</p>
+                ) : null}
+              </div>
+
+              <AuthPrimaryButton type="submit" disabled={isLoading}>
+                {isLoading ? (
+                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Resetting...</>
+                ) : (
+                  "Reset password"
+                )}
+              </AuthPrimaryButton>
+
+              <div className="text-center">
+                <Link
+                  href="/auth"
+                  className="inline-flex items-center text-sm text-white/40 hover:text-white transition-colors"
+                >
+                  <ArrowLeft className="mr-2 h-4 w-4" />
+                  Back to sign in
+                </Link>
+              </div>
+            </form>
+          )}
+        </motion.div>
+      </AuthShell>
     </main>
   );
 }
@@ -276,26 +225,12 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <main className="relative min-h-screen overflow-hidden bg-background">
-          <AnimatedGridPattern
-            numSquares={120}
-            maxOpacity={0.08}
-            duration={4}
-            repeatDelay={0.75}
-            className="text-slate-500 dark:text-slate-400"
-          />
-          <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-12">
-            <AuthShell 
-              title="Loading..." 
-              description="Please wait..."
-              badge={undefined}
-              sideContent={undefined}
-            >
-              <div className="flex items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin" />
-              </div>
-            </AuthShell>
-          </div>
+        <main className="relative min-h-screen overflow-hidden">
+          <AuthShell title="Loading..." description="Please wait..." badge={undefined} sideContent={undefined}>
+            <div className="flex items-center justify-center py-6">
+              <Loader2 className="h-6 w-6 animate-spin text-white/60" />
+            </div>
+          </AuthShell>
         </main>
       }
     >

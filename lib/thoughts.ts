@@ -88,17 +88,7 @@ export function toThought(t: GoThought): Thought {
   };
 }
 
-/** Story image for a thought, rendered by app/api/og/thought. `thread` labels a thread position, e.g. "2/3". */
-export function thoughtShareImageUrl(t: Thought, thread?: string): string {
-  const q = new URLSearchParams({ text: thoughtPlainText(t.content).slice(0, 600), username: t.authorUsername });
-  if (t.bookTitle) q.set("book", t.bookTitle);
-  if (t.bookAuthor) q.set("author", t.bookAuthor);
-  if (t.bookCover) q.set("cover", t.bookCover);
-  if (thread) q.set("thread", thread);
-  return `/api/og/thought?${q}`;
-}
-
-/** Plain text of a thought's rich-text HTML, for previews and share cards. */
+/** Plain text of a thought's rich-text HTML, for previews. */
 export function thoughtPlainText(html: string): string {
   return html
     .replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "\n")

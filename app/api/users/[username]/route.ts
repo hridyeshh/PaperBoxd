@@ -320,7 +320,11 @@ export async function GET(
     const recentActivities: unknown[] = [];
     if (activitiesResult.status === "fulfilled" && activitiesResult.value.status < 400) {
       const ar = activitiesResult.value.data as { activities: GoActivityResponse[] };
-      (ar?.activities ?? []).forEach((a) => {
+      // This is the *viewer's* feed (/activities/me): it belongs on this profile
+      // only when the viewer is the profile owner.
+      // ponytail: other readers' profiles show no activity; add a Go
+      // /users/{username}/activities endpoint if they should.
+      (ar?.activities ?? []).filter((a) => a.username?.toLowerCase() === username.toLowerCase()).forEach((a) => {
         recentActivities.push({
           _id: a.id,
           type: a.activity_type,
@@ -408,7 +412,12 @@ export async function GET(
     };
 
     const res = NextResponse.json({ user });
-    res.headers.set("Cache-Control", "public, s-maxage=30, stale-while-revalidate=60");
+    // A signed-in view is per-viewer (the owner's email, is_following, private
+    // profiles): never let a shared cache hand it to someone else.
+    res.headers.set(
+      "Cache-Control",
+      hasToken ? "private, no-store" : "public, s-maxage=30, stale-while-revalidate=60"
+    );
     return res;
   } catch (error) {
     console.error("User fetch error:", error);

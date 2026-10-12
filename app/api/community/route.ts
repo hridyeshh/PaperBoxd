@@ -47,6 +47,16 @@ type GoCommunity = {
     books_read_count?: number;
     favorite_covers?: string[];
   }>;
+  now?: Array<{
+    kind: string;
+    headline: string;
+    count: number;
+    book?: GoBook;
+    list_id?: string;
+    thought_id?: string;
+    username?: string;
+    excerpt?: string;
+  }>;
   generated_at?: string;
 };
 
@@ -112,6 +122,16 @@ export async function GET() {
           followersCount: r.followers_count ?? 0,
           booksReadCount: r.books_read_count ?? 0,
           favoriteCovers: r.favorite_covers ?? [],
+        })),
+        now: (data.now ?? []).map((c) => ({
+          kind: c.kind,
+          headline: c.headline,
+          count: c.count,
+          book: c.book ? flattenBook(c.book) : null,
+          listId: c.list_id ?? null,
+          thoughtId: c.thought_id ?? null,
+          username: c.username ?? null,
+          excerpt: c.excerpt ?? null,
         })),
         generatedAt: data.generated_at ?? null,
       },

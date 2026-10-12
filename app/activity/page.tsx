@@ -535,9 +535,12 @@ export default function ActivityPage() {
             <div className="space-y-10">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">Updates</h1>
-                  <p className="text-sm text-muted-foreground">See what your friends are reading and sharing.</p>
+                  <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">People</h1>
+                  <p className="text-sm text-muted-foreground">What the readers you follow are reading, finishing and writing.</p>
                 </div>
+                <a href="/leaderboard" className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors">
+                  Leaderboard →
+                </a>
               </div>
             {activities.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-black p-12 text-center">

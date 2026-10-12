@@ -32,9 +32,12 @@ type Dashboard = {
   current_mood: string[];
   insights: TasteInsight[];
   top_genres: string[];
+  top_authors: string[];
   dislikes: string[];
   books_rated: number;
   enough: boolean;
+  /** False on the free tier: the summary fields are filled, the rest is empty. */
+  plus: boolean;
 };
 
 // Mirrors the two conditions behind `enough` in service.GetTasteDashboard.
@@ -206,6 +209,38 @@ function TasteBody({ data }: { data: Dashboard }) {
   );
 }
 
+/**
+ * Free tier: the summary the backend still sends, and where the rest lives.
+ * Plus is sold in the apps only — the web has no checkout — so this names
+ * the app rather than linking to a purchase.
+ */
+function FreeSummary({ data }: { data: Dashboard }) {
+  return (
+    <div className="flex flex-col gap-6">
+      {data.top_genres.length > 0 && (
+        <div>
+          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Strongest genres</h4>
+          <p className="mt-1 text-sm">{data.top_genres.slice(0, 3).join(" · ")}</p>
+        </div>
+      )}
+      {data.top_authors?.length > 0 && (
+        <div>
+          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Authors you return to</h4>
+          <p className="mt-1 text-sm">{data.top_authors.slice(0, 3).join(" · ")}</p>
+        </div>
+      )}
+      <p className="text-[11.5px] text-muted-foreground">From {data.books_rated} rated books.</p>
+      <div className="rounded-lg border border-border p-4">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">PaperBoxd Plus</p>
+        <p className="mt-1.5 text-sm">
+          Your taste axes, how they have shifted, current mood and the patterns behind your ratings.
+          Included with Plus — subscribe in the PaperBoxd app and it unlocks here too.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function TasteDashboard({ className, serifClass }: { className?: string; serifClass?: string }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -247,12 +282,14 @@ export function TasteDashboard({ className, serifClass }: { className?: string; 
         <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col p-0 gap-0">
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border shrink-0">
             <DialogTitle className={cn(serifClass, "text-xl font-semibold")}>
-              {data.enough ? "You tend to love" : "Your reading taste"}
+              {data.enough && data.plus ? "You tend to love" : "Your reading taste"}
             </DialogTitle>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            {data.enough ? (
+            {data.enough && !data.plus ? (
+              <FreeSummary data={data} />
+            ) : data.enough ? (
               <TasteBody data={data} />
             ) : (
               <NotEnoughYet

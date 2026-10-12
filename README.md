@@ -335,7 +335,6 @@ The web frontend is a Next.js 15 application deployed on Vercel.
 | Email | Resend API (OTP codes, password resets) |
 | 3D / Visuals | Three.js, @react-three/fiber, @shadergradient/react |
 | Notifications | Sonner (toasts) |
-| Share images | `@vercel/og`, `html-to-image` |
 | Analytics | `lib/analytics.ts` — canonical event names, `anon_id` + `session_id` |
 | Book APIs | Google Books, ISBNdb, Open Library |
 | Typography | Adobe Fonts (CoFo Glassier, Helvetica, El Paso, Brooklyn Heritage Script) |
@@ -370,7 +369,6 @@ app/
     ├── users/me/{taste,visibility,follow-requests}
     ├── community/, home/, leaderboard/, lists/, authors/, onboarding/
     ├── import/goodreads/        # Goodreads CSV import
-    ├── og/share/                # Open Graph share-card images (@vercel/og)
     ├── events/                  # Client analytics
     └── newsletter/              # Email subscription
 ```
@@ -423,7 +421,7 @@ Everything below is served by the backend's [Discovery Engine](#discovery-engine
 - **Reading identity line** on profiles and a prompted **Top 4**
 - **Readers to follow** on home and in onboarding, each suggestion explaining itself
 - **Private profiles** with follow requests (`follow-requests-panel.tsx`)
-- **Share cards** (`book-share-card.tsx`) and OG images for shared links
+- **Link sharing** for books, profiles and thoughts (Web Share API, else clipboard); story cards are app-only
 
 #### Fusion (web side)
 - `/fusion/[token]` is the **join page** only — sign in if needed, tap Fuse, then "Open in the app". Own / used / expired / unavailable links each get their own state. The story itself plays in iOS and Android; there is no web player.

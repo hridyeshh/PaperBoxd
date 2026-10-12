@@ -27,9 +27,8 @@ const pinyonScript = Pinyon_Script({
 
 const NAV_LINKS = [
   { label: "Home", href: "/" },
-  { label: "Find a new book", href: "/recommendations" },
-  { label: "Lists", href: "/lists" },
-  { label: "Leaderboard", href: "/leaderboard" },
+  { label: "Search", href: "/search" },
+  { label: "People", href: "/activity" },
 ];
 
 const searchItems: CommandItem[] = [

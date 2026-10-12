@@ -16,12 +16,12 @@ const PASSWORD_REQUIREMENTS = [
 type StrengthScore = 0 | 1 | 2 | 3 | 4 | 5;
 
 const STRENGTH_COLORS: Record<StrengthScore, string> = {
-  0: "bg-gradient-to-r from-[#d9f6c2] to-[#c7e797]",
-  1: "bg-gradient-to-r from-[#c7e797] to-[#a8d173]",
-  2: "bg-gradient-to-r from-[#a8d173] to-[#86b659]",
-  3: "bg-gradient-to-r from-[#86b659] to-[#658c58]",
-  4: "bg-gradient-to-r from-[#658c58] to-[#3e6f42]",
-  5: "bg-gradient-to-r from-[#3e6f42] to-[#204c38]",
+  0: "bg-rose-400/70",
+  1: "bg-rose-400/70",
+  2: "bg-amber-400/70",
+  3: "bg-amber-400/70",
+  4: "bg-emerald-400/70",
+  5: "bg-emerald-400/70",
 };
 
 const STRENGTH_TEXT: Record<Exclude<StrengthScore, 5>, string> = {
@@ -143,7 +143,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           </button>
         </div>
         {showStrengthMeter ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {Array.from({ length: 5 }, (_value, index) => {
               const threshold = (index + 1) as StrengthScore;
               const isActive = strength.score >= threshold;
@@ -152,10 +152,8 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
                 <span
                   key={threshold}
                   className={cn(
-                    "h-2 w-full overflow-hidden rounded-full transition-opacity",
-                    isActive
-                      ? STRENGTH_COLORS[threshold]
-                      : "bg-border",
+                    "h-[3px] w-full rounded-full transition-colors duration-200",
+                    isActive ? STRENGTH_COLORS[threshold] : "bg-white/10",
                   )}
                 />
               );
@@ -165,26 +163,22 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
         {showStrengthLabel ? (
           <p
             id={props.id ? `${props.id}-password-strength` : undefined}
-            className="flex justify-between text-sm font-medium text-muted-foreground"
+            className="flex justify-between text-xs text-white/40"
           >
-            <span>{strengthLabel}:</span>
-            <span className="text-foreground">{strengthText}</span>
+            <span>{strengthLabel}</span>
+            <span className="text-white/70">{strengthText}</span>
           </p>
         ) : null}
         {showChecklist ? (
           <ul className="space-y-1.5" aria-label="Password requirements">
             {strength.requirements.map((requirement) => (
-              <li key={requirement.text} className="flex items-center space-x-2 text-xs">
+              <li key={requirement.text} className="flex items-center gap-1.5 text-xs">
                 {requirement.met ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <Check className="h-3 w-3 flex-shrink-0 text-emerald-400" />
                 ) : (
-                  <X className="h-3.5 w-3.5 text-muted-foreground/80" />
+                  <X className="h-3 w-3 flex-shrink-0 text-white/20" />
                 )}
-                <span
-                  className={cn(
-                    requirement.met ? "text-emerald-600" : "text-muted-foreground",
-                  )}
-                >
+                <span className={cn(requirement.met ? "text-white/70" : "text-white/30")}>
                   {requirement.text}
                   <span className="sr-only">
                     {requirement.met ? " - Requirement met" : " - Requirement not met"}

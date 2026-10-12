@@ -72,6 +72,8 @@ export type BookSocial = {
   friendsReading: number;
   friendsTbr: number;
   lists: BookSocialList[];
+  /** Public top-level thoughts about this book. */
+  thoughtsCount: number;
 };
 
 const EMPTY: BookSocial = {
@@ -81,6 +83,7 @@ const EMPTY: BookSocial = {
   friendsReading: 0,
   friendsTbr: 0,
   lists: [],
+  thoughtsCount: 0,
 };
 
 type GoFriend = {
@@ -119,6 +122,7 @@ type GoSocial = {
   friends_reading?: number;
   friends_tbr?: number;
   lists?: GoList[];
+  thoughts_count?: number;
 };
 
 export function useBookSocial(bookId: string | null | undefined): {
@@ -169,6 +173,7 @@ export function useBookSocial(bookId: string | null | undefined): {
               saveCount: l.save_count ?? 0,
               coverUrls: l.cover_urls ?? [],
             })),
+            thoughtsCount: d.thoughts_count ?? 0,
           });
         }
         setLoaded(true);

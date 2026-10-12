@@ -41,6 +41,9 @@ export type EventName =
   | "profile_viewed"
   | "tbr_nudge_clicked"
   | "suggested_reader_followed"
+  // Paperboxd Daily — metadata.kind / metadata.slug name the atom.
+  | "daily_opened"
+  | "daily_shared"
   // Recommendation feedback.
   | "rec_impression"
   | "rec_click"

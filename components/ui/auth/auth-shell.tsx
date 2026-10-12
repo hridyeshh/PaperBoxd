@@ -1,8 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Playfair_Display } from "next/font/google";
 
 import { cn } from "@/lib/utils";
+
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  display: "swap",
+  weight: ["400", "600", "700"],
+});
 
 interface AuthShellProps {
   /** Main title displayed above the form. */
@@ -35,15 +42,15 @@ export function AuthShell({
   className,
 }: AuthShellProps) {
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center">
+    <div className="relative flex min-h-screen w-full items-center justify-center" style={{ background: "#0a0a0a" }}>
       <div className={cn(
         "grid w-full max-w-6xl gap-10 px-6 py-12 md:px-12 lg:px-16 md:items-center",
-        sideContent 
-          ? "grid-cols-1 md:grid-cols-[minmax(0,1.1fr)_minmax(0,420px)]" 
+        sideContent
+          ? "grid-cols-1 md:grid-cols-[minmax(0,1.1fr)_minmax(0,420px)]"
           : "grid-cols-1"
       )}>
         {sideContent && (
-          <div className="hidden flex-col overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-10 shadow-xl shadow-primary/10 backdrop-blur md:flex">
+          <div className="hidden flex-col overflow-hidden rounded-3xl border border-white/10 bg-white/[0.03] p-10 md:flex">
             {sideContent}
           </div>
         )}
@@ -56,32 +63,25 @@ export function AuthShell({
             sideContent ? "text-center md:text-left" : "text-center"
           )}>
             {badge ? (
-              <span className="inline-flex w-fit items-center gap-2 rounded-full border border-border/80 bg-background/80 px-3 py-1 text-xs font-medium uppercase tracking-[0.25em] text-muted-foreground">
+              <span className="inline-flex w-fit items-center gap-2 self-center rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium uppercase tracking-[0.25em] text-white/50 md:self-auto">
                 {badge}
               </span>
             ) : null}
-            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl" style={{ fontFamily: '"el-paso", serif' }}>
+            <h1 className={cn("text-3xl font-bold text-white sm:text-4xl", playfair.className)}>
               {title}
             </h1>
             {description ? (
-              <p className="text-sm text-muted-foreground sm:text-base">
+              <p className="text-sm text-white/50 sm:text-base">
                 {description}
               </p>
             ) : null}
           </div>
-          <div
-            className={cn(
-              "rounded-3xl border border-border/70 bg-background/95 p-6 shadow-lg shadow-primary/5 backdrop-blur w-full",
-              "max-w-md sm:max-w-lg md:max-w-2xl lg:max-w-3xl",
-              "md:p-8",
-              className,
-            )}
-          >
+          <div className={cn("w-full", "max-w-md sm:max-w-lg md:max-w-2xl lg:max-w-3xl", className)}>
             {children}
           </div>
           {footer ? (
             <div className={cn(
-              "text-center text-sm text-muted-foreground",
+              "text-center text-sm text-white/40",
               sideContent && "md:text-left"
             )}>
               {footer}

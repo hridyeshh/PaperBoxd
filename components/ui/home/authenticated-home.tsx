@@ -9,11 +9,12 @@ import { createBookSlug } from "@/lib/utils/book-slug";
 import { cn } from "@/lib/utils";
 import { Playfair_Display } from "next/font/google";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/primitives/dialog";
-import { useCommunity } from "@/hooks/use-community";
+import { useCommunity, type NowCard } from "@/hooks/use-community";
 import { SuggestedReaders } from "@/components/ui/home/suggested-readers";
 import { track } from "@/lib/analytics";
 import { useFeed, type FeedModule } from "@/hooks/use-feed";
 import { SurpriseMe } from "@/components/ui/home/surprise-me";
+import { DailySection } from "@/components/ui/home/daily";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -532,6 +533,59 @@ function FriendsRail({
   );
 }
 
+// ── Right Now on Paperboxd ────────────────────────────────────────────────────
+// Server-picked live events. The server sends none when too little is
+// happening, and the caller falls back to the community activity rail.
+
+function nowHref(c: NowCard): string | null {
+  if (c.book) return `/b/${c.book.slug || c.book.id}`;
+  if (c.listId && c.username) return `/u/${c.username}/lists/${c.listId}`;
+  if (c.kind === "thought_hot" && c.username) return `/u/${c.username}?tab=Diary`;
+  if (c.username) return `/u/${c.username}`;
+  return null;
+}
+
+function RightNow({ cards }: { cards: NowCard[] }) {
+  const router = useRouter();
+  if (cards.length === 0) return null;
+  return (
+    <section className="mt-8">
+      <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
+        Right now on Paperboxd
+      </div>
+      <h2 className={cn(playfair.className, "text-[22px] font-semibold text-foreground mt-0.5")}>
+        What&apos;s happening.
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 mt-3">
+        {cards.map((c) => {
+          const href = nowHref(c);
+          return (
+            <button
+              key={`${c.kind}-${c.book?.id ?? c.listId ?? c.thoughtId ?? c.username}`}
+              type="button"
+              disabled={!href}
+              onClick={() => href && router.push(href)}
+              className="text-left bg-muted/25 border border-border rounded-2xl p-3.5 flex gap-3 hover:shadow-sm hover:border-border/60 transition-all"
+            >
+              {c.book?.cover && (
+                <Image src={c.book.cover} alt={c.book.title} width={44} height={66} className="rounded-sm object-cover shrink-0 w-11 h-[66px]" unoptimized />
+              )}
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <div className="text-[13px] text-foreground leading-snug">{c.headline}</div>
+                {c.excerpt && (
+                  <div className={cn(playfair.className, "text-[13px] italic text-foreground/70 line-clamp-3")}>
+                    &ldquo;{c.excerpt}&rdquo;
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 // ── Horizontal carousel ───────────────────────────────────────────────────────
 
 function BookCard({ book, onClick, width = "w-[130px]" }: { book: BookItem; onClick: () => void; width?: string }) {
@@ -910,6 +964,8 @@ export function AuthenticatedHome() {
   const used = new Set<string>();
   const feedModules: FeedModule[] = (feed?.modules ?? []).filter((m) => m.books.length > 0);
   for (const m of feedModules) for (const b of m.books) used.add(b.id);
+  const daily = feed?.daily ?? [];
+  for (const a of daily) if (a.pick) used.add(a.pick.id);
   const dedupe = (list: BookItem[]) => {
     const out: BookItem[] = [];
     for (const b of list) {
@@ -926,6 +982,21 @@ export function AuthenticatedHome() {
   const recBooks    = dedupe(rawRecommend);
   const username    = user?.username || (user?.name ? user.name.split(" ")[0] : "") || "there";
 
+  // For you: at most four books, each with its reason. The first server
+  // module when there is one, else the legacy personal pool.
+  const firstModule = feedModules[0];
+  const forYouFromFeed = !!firstModule;
+  const forYou = firstModule
+    ? {
+        title: firstModule.title,
+        subtitle: firstModule.subtitle,
+        books: firstModule.books.slice(0, 4).map(mapFeedBook).filter((b): b is BookItem => b !== null),
+        twin: firstModule.twin,
+      }
+    : recBooks.length > 0
+      ? { title: "For you", subtitle: "Picked from what you've read, rated and followed.", books: recBooks.slice(0, 4), twin: undefined }
+      : null;
+
   return (
     <div className="w-full px-4 md:px-8 pb-16 pt-6">
       <HeroStrip
@@ -940,43 +1011,72 @@ export function AuthenticatedHome() {
         tbrPick={tbrPick}
       />
 
-      <SurpriseMe className="mt-4" serifClass={playfair.className} />
+      {/* Two jobs, in this order: something interesting (Daily), then what
+          is happening (people, rails). Without Daily the page is unchanged. */}
+      {daily.length > 0 && (
+        <>
+          <DailySection atoms={daily} serifClass={playfair.className} />
+          <div className="mt-12 flex items-center gap-3">
+            <span className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
+              What&apos;s happening
+            </span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+        </>
+      )}
 
+      {/* Home answers "what happened while you were away?" in four parts:
+          your reading (hero above), your people, right now, for you. Every
+          other rail lives under Explore. */}
       <FriendsRail activities={friendActivities} />
       {friendsLoaded && friendActivities.length < 3 && (
         <SuggestedReaders enabled={isAuthenticated} serifClass={playfair.className} />
       )}
-      {friendsLoaded && friendActivities.length < 3 && (
-        <FriendsRail
-          activities={communityActivities}
-          eyebrow="Around Paperboxd · this week"
-          title="What readers are into."
-        />
+
+      {community.now.length > 0 ? (
+        <RightNow cards={community.now} />
+      ) : (
+        friendsLoaded && friendActivities.length < 3 && (
+          <FriendsRail
+            activities={communityActivities}
+            eyebrow="Around Paperboxd · this week"
+            title="What readers are into."
+          />
+        )
       )}
 
+      {forYou && (
+        <div className="flex flex-col gap-2 mt-8">
+          <HomeCarousel title={forYou.title} subtitle={forYou.subtitle} books={forYou.books} />
+          {/* Taste twin: their shelf is where the rest of "books they loved
+              that you haven't read" lives. */}
+          {forYou.twin && (
+            <button
+              type="button"
+              onClick={() => { window.location.href = `/u/${forYou.twin!.username}?tab=Bookshelf`; }}
+              className="self-start font-mono text-[10px] tracking-[0.08em] uppercase text-foreground/70 hover:text-foreground underline underline-offset-4"
+            >
+              Steal their TBR →
+            </button>
+          )}
+        </div>
+      )}
+
+      <details className="group mt-10">
+        <summary className="cursor-pointer list-none flex items-center gap-3 font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground hover:text-foreground">
+          Explore
+          <div className="h-px flex-1 bg-border" />
+          <span className="group-open:rotate-90 transition-transform">→</span>
+        </summary>
+      <SurpriseMe className="mt-4" serifClass={playfair.className} />
       <div className="flex flex-col gap-4 mt-6">
-        {/* Server-assembled modules. Each carries its own title and reason;
-            books in them are removed from the legacy rails below so nothing
-            appears twice. */}
-        {feedModules.map((m) => (
-          <div key={m.kind} className="flex flex-col gap-2">
-            <HomeCarousel
-              title={m.title}
-              subtitle={m.subtitle}
-              books={m.books.map(mapFeedBook).filter((b): b is BookItem => b !== null)}
-            />
-            {/* Taste twin: the roadmap's CTA. Their shelf is where the rest
-                of "books they loved that you haven't read" lives. */}
-            {m.twin && (
-              <button
-                type="button"
-                onClick={() => { window.location.href = `/u/${m.twin!.username}?tab=Bookshelf`; }}
-                className="self-start font-mono text-[10px] tracking-[0.08em] uppercase text-foreground/70 hover:text-foreground underline underline-offset-4"
-              >
-                Steal their TBR →
-              </button>
-            )}
-          </div>
+        {feedModules.slice(forYouFromFeed ? 1 : 0).map((m) => (
+          <HomeCarousel
+            key={m.kind}
+            title={m.title}
+            subtitle={m.subtitle}
+            books={m.books.map(mapFeedBook).filter((b): b is BookItem => b !== null)}
+          />
         ))}
         {friendBooks.length > 0 && (
           <HomeCarousel
@@ -1036,6 +1136,7 @@ export function AuthenticatedHome() {
           />
         )}
       </div>
+      </details>
     </div>
   );
 }

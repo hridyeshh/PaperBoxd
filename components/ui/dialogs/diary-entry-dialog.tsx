@@ -11,10 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/primitives/dialog";
-import { ShareImageDialog } from "@/components/ui/features/book-share-button";
-import { ThoughtAvatar, ThoughtBookChip, relativeTime, useThoughtToggles } from "@/components/ui/profile/thought-row";
+import { ThoughtAvatar, ThoughtBookChip, relativeTime, shareThoughtLink, useThoughtToggles } from "@/components/ui/profile/thought-row";
 import { cn } from "@/lib/utils";
-import { thoughtShareImageUrl, type Thought } from "@/lib/thoughts";
+import { type Thought } from "@/lib/thoughts";
 
 /** Callers from the activity feed only know part of a thought; the thread fetch fills the rest. */
 type ThoughtSeed = Partial<Thought> & { id: string; content?: string };
@@ -89,7 +88,6 @@ export function DiaryEntryDialog({
   const [loading, setLoading] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [posting, setPosting] = React.useState(false);
-  const [sharing, setSharing] = React.useState<{ thought: Thought; label?: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState<Thought | null>(null);
   const composerRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -189,7 +187,6 @@ export function DiaryEntryDialog({
                 thought={t}
                 isFirst={i === 0}
                 hasNext={i < thread.length - 1 || canContinue}
-                onShare={() => setSharing({ thought: t, label: isThread ? `${i + 1}/${thread.length}` : undefined })}
                 onDelete={() => setConfirmDelete(t)}
                 onChange={() => onLikeChange?.()}
               />
@@ -246,14 +243,6 @@ export function DiaryEntryDialog({
         </DialogContent>
       </Dialog>
 
-      {sharing && (
-        <ShareImageDialog
-          open={!!sharing}
-          onOpenChange={(o) => !o && setSharing(null)}
-          imageUrl={thoughtShareImageUrl(sharing.thought, sharing.label)}
-          shareTitle={`A thought by @${sharing.thought.authorUsername}`}
-        />
-      )}
     </>
   );
 }
@@ -262,14 +251,12 @@ function ThreadItem({
   thought,
   isFirst,
   hasNext,
-  onShare,
   onDelete,
   onChange,
 }: {
   thought: Thought;
   isFirst: boolean;
   hasNext: boolean;
-  onShare: () => void;
   onDelete: () => void;
   onChange: () => void;
 }) {
@@ -341,8 +328,8 @@ function ThreadItem({
           </button>
           <button
             type="button"
-            onClick={onShare}
-            aria-label="Share to story"
+            onClick={() => shareThoughtLink(thought)}
+            aria-label="Share link"
             className="-ml-2 flex min-h-9 items-center rounded-full px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <Share className="h-[18px] w-[18px]" />
