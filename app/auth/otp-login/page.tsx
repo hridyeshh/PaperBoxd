@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, ArrowLeft, Mail, KeyRound } from "lucide-react";
+import { ArrowLeft, Mail, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "@/components/ui/auth/auth-shell";
 import { useSession } from "next-auth/react";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 const emailSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -267,8 +268,8 @@ export default function OTPLoginPage() {
                       placeholder="Enter your email"
                       disabled={isLoading}
                       className={cn(
-                        "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                        emailForm.formState.errors.email && "border-destructive"
+                        "h-12 rounded-[14px] border-0 bg-card px-4 text-[15px] shadow-[inset_0_0_0_1px_var(--input)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--foreground)] focus-visible:ring-0 focus-visible:ring-offset-0",
+                        emailForm.formState.errors.email && "shadow-[inset_0_0_0_1.5px_var(--destructive)]"
                       )}
                       {...emailForm.register("email")}
                     />
@@ -279,10 +280,10 @@ export default function OTPLoginPage() {
                     ) : null}
                   </div>
 
-                  <Button type="submit" className="w-full" disabled={isLoading}>
+                  <Button type="submit" className="cw-btn cw-btn-ink cw-btn-lg w-full disabled:opacity-40" disabled={isLoading}>
                     {isLoading ? (
                       <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <Spinner className="mr-2 h-4 w-4" />
                         Sending...
                       </>
                     ) : (
@@ -325,8 +326,8 @@ export default function OTPLoginPage() {
                       placeholder="000000"
                       disabled={isLoading}
                       className={cn(
-                        "text-center text-2xl tracking-widest font-mono border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                        codeForm.formState.errors.code && "border-destructive"
+                        "cw-num text-center text-2xl tracking-widest h-12 rounded-[14px] border-0 bg-card px-4 text-[15px] shadow-[inset_0_0_0_1px_var(--input)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--foreground)] focus-visible:ring-0 focus-visible:ring-offset-0",
+                        codeForm.formState.errors.code && "shadow-[inset_0_0_0_1.5px_var(--destructive)]"
                       )}
                       {...codeForm.register("code", {
                         pattern: {
@@ -350,10 +351,10 @@ export default function OTPLoginPage() {
                     )}
                   </div>
 
-                  <Button type="submit" className="w-full" disabled={isLoading}>
+                  <Button type="submit" className="cw-btn cw-btn-ink cw-btn-lg w-full disabled:opacity-40" disabled={isLoading}>
                     {isLoading ? (
                       <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <Spinner className="mr-2 h-4 w-4" />
                         Verifying...
                       </>
                     ) : (
@@ -368,7 +369,7 @@ export default function OTPLoginPage() {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="w-full"
+                      className="cw-btn cw-btn-lg w-full text-muted-foreground hover:bg-transparent hover:text-foreground"
                       onClick={handleResendCode}
                       disabled={isLoading}
                     >

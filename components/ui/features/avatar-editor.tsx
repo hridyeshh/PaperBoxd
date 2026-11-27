@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/primitives/dialog";
 import { Slider } from "@/components/ui/primitives/slider";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 interface Area {
   x: number;
@@ -247,7 +248,7 @@ export function AvatarEditor({ image, open, onOpenChange, onSave }: AvatarEditor
           <Button onClick={handleSave} disabled={isProcessing || !croppedAreaPixels}>
             {isProcessing ? (
               <>
-                <div className="h-4 w-4 mr-2 animate-spin rounded-full border-2 border-background border-t-transparent" />
+                <Spinner className="mr-2" />
                 Processing...
               </>
             ) : (

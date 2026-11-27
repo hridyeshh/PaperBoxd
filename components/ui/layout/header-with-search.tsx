@@ -1,69 +1,33 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import React from "react";
-import { ChevronDown, MenuIcon, SearchIcon, LinkIcon, Trash2 } from "lucide-react";
+import { LinkIcon, Trash2 } from "lucide-react";
+import { GeneralDiaryEditorDialog } from "@/components/ui/dialogs/general-diary-editor-dialog";
 import BookLoader from "@/components/ui/features/book-loader";
-import { PaperboxdMark } from "@/components/ui/brand/paperboxd-mark";
+import { PaperboxdLogo } from "@/components/ui/brand/paperboxd-logo";
 import { useAuth } from "@/components/providers/auth-provider";
 import { logoutAction } from "@/lib/auth/actions";
 import { signOut } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
-
 import { cn, DEFAULT_AVATAR } from "@/lib/utils";
-import { Button, buttonVariants } from "@/components/ui/primitives/button";
-import { CommandItem, SearchModal } from "@/components/ui/features/search-modal";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/primitives/sheet";
 import { ThemeToggle } from "@/components/ui/features/theme-toggle";
 import { Dropdown } from "@/components/ui/primitives/dropdown";
 import { DeleteAccountDialog } from "@/components/ui/dialogs/delete-account-dialog";
-import { GeneralDiaryEditorDialog } from "@/components/ui/dialogs/general-diary-editor-dialog";
 import { ActivityPopover } from "@/components/ui/layout/activity-popover";
 import { toast } from "sonner";
-import { useIsMobile } from "@/hooks/use-media-query";
-import { Pinyon_Script } from "next/font/google";
 
-const pinyonScript = Pinyon_Script({
-  weight: "400",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-// Links will be dynamic based on authentication status
-// We'll handle Activity link specially in the component
-
-const searchItems: CommandItem[] = [
-  {
-    id: "search-1",
-    title: "Track finished books",
-    description: "Log what you have read and capture quick notes.",
-    category: "Library",
-  },
-  {
-    id: "search-2",
-    title: "Plan your next read",
-    description: "Queue titles and set personal reading goals.",
-    category: "Planning",
-  },
-  {
-    id: "search-3",
-    title: "Share curated shelves",
-    description: "Showcase themed collections with friends.",
-    category: "Community",
-  },
-  {
-    id: "search-4",
-    title: "Sync highlights",
-    description: "Keep favourite passages and insights in one place.",
-    category: "Notes",
-  },
-];
+// The mobile top bar. Every page renders this only when useIsMobile() is true
+// and <HomeLayoutHeader /> on desktop, so there's no desktop layout here.
+// Cover Wall: mark + Geist wordmark, ink on paper, same tokens as the desktop bar.
 
 interface HeaderProps {
   profileButtonLabel?: string;
   onProfileButtonClick?: () => void;
   profileMenuOpen?: boolean;
-  minimalMobile?: boolean; // Show only logo and theme toggle on mobile
+  /** Kept for API compatibility; the bar is always the minimal mobile one. */
+  minimalMobile?: boolean;
   className?: string;
 }
 
@@ -71,24 +35,17 @@ export function Header({
   profileButtonLabel,
   onProfileButtonClick,
   profileMenuOpen,
-  minimalMobile: _minimalMobile = false,
   className,
 }: HeaderProps) {
-  const [open, setOpen] = React.useState(false);
   const [internalProfileMenuOpen, setInternalProfileMenuOpen] = React.useState(false);
   const [isNavigatingToProfile, setIsNavigatingToProfile] = React.useState(false);
   const [isLoggingOut, setIsLoggingOut] = React.useState(false);
   const [isDeleteAccountOpen, setIsDeleteAccountOpen] = React.useState(false);
   const [hasNewActivities, setHasNewActivities] = React.useState(false);
-  const [writeDialogOpen, setWriteDialogOpen] = React.useState(false);
+  const [writeOpen, setWriteOpen] = React.useState(false);
   const { user, isAuthenticated } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const isMobile = useIsMobile();
-  // Always show minimal header on mobile (only logo and theme toggle)
-  const showMinimal = isMobile;
-  // minimalMobile prop is available but not used - keeping for API compatibility
-  void _minimalMobile; // Suppress unused variable warning
 
   // Check for new friend activities periodically
   React.useEffect(() => {
@@ -98,17 +55,7 @@ export function Header({
     }
 
     const username = user.username;
-    const isOnActivityPage = pathname === "/activity";
-    
-    // If user is on activity page, clear the indicator and update timestamp
-    if (isOnActivityPage) {
-      const now = new Date().toISOString();
-      localStorage.setItem(`activity_last_viewed_${username}`, now);
-      setHasNewActivities(false);
-      return; // Don't check for new activities while on the page
-    }
-    
-    // Get last viewed timestamp from localStorage
+
     const lastViewed = localStorage.getItem(`activity_last_viewed_${username}`);
 
     const checkNewActivities = async () => {
@@ -116,7 +63,6 @@ export function Header({
         const url = lastViewed
           ? `/api/users/${encodeURIComponent(username)}/activities/check-new?lastViewed=${encodeURIComponent(lastViewed)}`
           : `/api/users/${encodeURIComponent(username)}/activities/check-new`;
-
         const response = await fetch(url);
         if (response.ok) {
           const data = await response.json();
@@ -137,24 +83,16 @@ export function Header({
       checkNewActivities();
     }
 
-    // Check every 30 seconds
     const interval = setInterval(checkNewActivities, 30000);
-
     return () => clearInterval(interval);
   }, [isAuthenticated, user?.username, pathname]);
-  
-  // avatar_url comes from the auth provider (GET /api/me) — no fetch needed here
-  const avatarSrc = (user?.avatar_url && user.avatar_url.trim() !== "")
-    ? user.avatar_url
-    : DEFAULT_AVATAR;
-  
+
+  const avatarSrc = user?.avatar_url && user.avatar_url.trim() !== "" ? user.avatar_url : DEFAULT_AVATAR;
   const profileLabel = profileButtonLabel ?? "Open profile menu";
   const isProfileMenuOpen = profileMenuOpen ?? internalProfileMenuOpen;
 
   const handleProfileMenuOpenChange = (nextOpen: boolean) => {
-    if (profileMenuOpen === undefined) {
-      setInternalProfileMenuOpen(nextOpen);
-    }
+    if (profileMenuOpen === undefined) setInternalProfileMenuOpen(nextOpen);
   };
 
   const handleProfileClick = () => {
@@ -162,55 +100,43 @@ export function Header({
       setIsNavigatingToProfile(true);
       // Prefetch profile data if not already cached
       if (user?.username) {
-        const cacheKey = `profile_${user?.username}`;
-        const cached = typeof window !== "undefined" ? sessionStorage.getItem(cacheKey) : null;
-        if (!cached) {
-          // Prefetch in background
-          fetch(`/api/users/${encodeURIComponent(user?.username)}`)
-            .then((res) => res.ok ? res.json() : null)
+        const cacheKey = `profile_${user.username}`;
+        if (!sessionStorage.getItem(cacheKey)) {
+          fetch(`/api/users/${encodeURIComponent(user.username)}`)
+            .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
-              if (data?.user && typeof window !== "undefined") {
-                try {
-                  sessionStorage.setItem(cacheKey, JSON.stringify({
-                    data: {
-                      username: data.user.username,
-                      name: data.user.name,
-                      avatar: data.user.avatar,
-                      email: data.user.email,
-                      bio: data.user.bio,
-                      pronouns: data.user.pronouns || [],
-                      links: data.user.links || [],
-                      gender: data.user.gender,
-                      isPublic: data.user.isPublic,
-                      birthday: data.user.birthday,
-                    },
-                    timestamp: Date.now(),
-                  }));
-                } catch {
-                  // Storage quota exceeded
-                }
+              if (!data?.user) return;
+              try {
+                sessionStorage.setItem(cacheKey, JSON.stringify({
+                  data: {
+                    username: data.user.username,
+                    name: data.user.name,
+                    avatar: data.user.avatar,
+                    email: data.user.email,
+                    bio: data.user.bio,
+                    pronouns: data.user.pronouns || [],
+                    links: data.user.links || [],
+                    gender: data.user.gender,
+                    isPublic: data.user.isPublic,
+                    birthday: data.user.birthday,
+                  },
+                  timestamp: Date.now(),
+                }));
+              } catch {
+                // Storage quota exceeded
               }
             })
-            .catch(() => {
-              // Ignore prefetch errors
-            });
+            .catch(() => {});
         }
       }
       // Small delay to allow prefetch to start, then navigate to /u/[username]
       setTimeout(() => {
-        if (user?.username) {
-          window.location.href = `/u/${user?.username}`;
-        } else {
-          // Fallback to /profile if username not available yet
-          window.location.href = "/profile";
-        }
+        window.location.href = user?.username ? `/u/${user.username}` : "/profile";
       }, 50);
     } else {
       window.location.href = "/auth";
     }
-    if (onProfileButtonClick) {
-      onProfileButtonClick();
-    }
+    onProfileButtonClick?.();
   };
 
   const handleLogout = async () => {
@@ -226,12 +152,9 @@ export function Header({
 
   return (
     <>
-      {/* Full-page loader overlay when navigating to profile */}
       {isNavigatingToProfile && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-4">
-            <BookLoader size="sm" speed="fast" loadingText="Loading profile..." />
-          </div>
+          <BookLoader size="sm" speed="fast" loadingText="Loading profile..." />
         </div>
       )}
       {isLoggingOut && (
@@ -241,206 +164,94 @@ export function Header({
       )}
       <header
         className={cn(
-          "fixed top-0 left-0 right-0 z-[100] w-full border-b",
-          "border-gray-200/50 dark:border-border/60",
-          "bg-white dark:bg-black",
-          className
+          "fixed inset-x-0 top-0 z-[100] w-full border-b border-border bg-background/85 backdrop-blur-[16px] backdrop-saturate-150",
+          className,
         )}
       >
-      <nav
-        className={cn(
-          "mx-auto flex w-full max-w-5xl items-center justify-between px-4 sm:px-6",
-          showMinimal ? "h-14" : "h-16"
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            // Only navigate if not already on home page
-            if (pathname !== "/") {
-              router.push("/");
-            } else {
-              // If already on home, scroll to top
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }
-          }}
-          className={cn(
-            "flex items-center transition hover:opacity-80 cursor-pointer",
-            showMinimal ? "px-0 py-0" : "gap-2 rounded-full px-1 py-1 hover:bg-white dark:hover:bg-black"
-          )}
-        >
-          {showMinimal ? (
-            <span
-              className={cn(
-                pinyonScript.className,
-                "text-[1.875rem] leading-none text-foreground select-none"
-              )}
-            >
-              PaperBoxd
-            </span>
-          ) : (
-            <span className="flex items-center gap-3">
-              <PaperboxdMark className="h-9 w-9 text-foreground" />
-              <span
-                className={cn(
-                  pinyonScript.className,
-                  "text-[2rem] leading-none text-foreground select-none"
-                )}
-              >
-                PaperBoxd
-              </span>
-            </span>
-          )}
-        </button>
-        <div className="flex items-center gap-2">
-          {!showMinimal && (
-          <div className="hidden items-center gap-1 lg:flex">
-            <button
-              type="button"
-              onClick={(e) => {
+        <nav className="mx-auto flex h-14 w-full items-center justify-between gap-2 px-4">
+          <Link
+            href="/"
+            aria-label="Paperboxd home"
+            onClick={(e) => {
+              if (pathname === "/") {
                 e.preventDefault();
-                e.stopPropagation();
-                if (isAuthenticated) {
-                  router.push("/recommendations");
-                } else {
-                  router.push("/auth");
-                }
-              }}
-              className={buttonVariants({
-                variant: "ghost",
-                className: "font-medium text-foreground/80 hover:text-foreground",
-              })}
-            >
-              Recommendations
-            </button>
-            {isAuthenticated && user?.username ? (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setWriteDialogOpen(true);
-                  }}
-                  className={buttonVariants({
-                    variant: "ghost",
-                    className: "font-medium text-foreground/80 hover:text-foreground",
-                  })}
-                >
-                  Write
-                </button>
-                <ActivityPopover
-                  username={user?.username || ""}
-                  hasNewActivities={hasNewActivities}
-                  onOpen={() => setHasNewActivities(false)}
-                  variant="text"
-                />
-              </>
-            ) : null}
-          </div>
-          )}
-          {!showMinimal && (
-          <SearchModal data={searchItems}>
-            <Button
-              variant="outline"
-              className="relative h-10 cursor-pointer px-3 text-sm md:w-44 md:justify-between md:gap-2"
-            >
-              <span className="hidden md:inline-flex text-muted-foreground">
-                Search library...
-              </span>
-              <span className="sr-only">Search</span>
-              <SearchIcon className="size-4" />
-            </Button>
-          </SearchModal>
-          )}
-          {/* Mobile: Updates popover before theme toggle */}
-          {isMobile && isAuthenticated && (
-            <ActivityPopover
-              username={user?.username || ""}
-              hasNewActivities={hasNewActivities}
-              onOpen={() => setHasNewActivities(false)}
-              variant="bell"
-            />
-          )}
-          <ThemeToggle className="transition-transform hover:scale-[1.02]" />
-          {isAuthenticated ? (
-            <div className={cn(
-              "flex items-center gap-2",
-              showMinimal ? "pl-2" : "pl-8"
-            )}>
-              {/* Profile avatar button - hidden on mobile */}
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+            className="text-foreground"
+          >
+            <PaperboxdLogo />
+          </Link>
+          <div className="flex items-center gap-1">
+            {isAuthenticated && (
+              // Write lives here on phones; the dock is navigation only, as in the app.
               <button
                 type="button"
-                aria-label="View profile"
-                onClick={handleProfileClick}
-                disabled={isNavigatingToProfile}
-                className={cn(
-                  "relative flex size-10 items-center justify-center rounded-full border-2 border-foreground/80 p-0.5",
-                  "transition-all duration-150 hover:scale-[1.10] active:scale-95 cursor-pointer",
-                  isNavigatingToProfile && "opacity-75 cursor-wait",
-                  "hidden md:flex"
-                )}
+                onClick={() => setWriteOpen(true)}
+                aria-label="Write a thought"
+                className="grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)]"
               >
-                <Image
-                  src={avatarSrc}
-                  alt={profileLabel}
-                  width={40}
-                  height={40}
-                  className="size-8 rounded-full object-cover"
-                />
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16zM13.5 6.5l4 4" />
+                </svg>
               </button>
-              <Dropdown.Root
-                isOpen={isProfileMenuOpen}
-                onOpenChange={handleProfileMenuOpenChange}
-              >
+            )}
+            {isAuthenticated && (
+              <ActivityPopover
+                username={user?.username || ""}
+                hasNewActivities={hasNewActivities}
+                onOpen={() => setHasNewActivities(false)}
+                variant="bell"
+              />
+            )}
+            <ThemeToggle />
+            {isAuthenticated ? (
+              <Dropdown.Root isOpen={isProfileMenuOpen} onOpenChange={handleProfileMenuOpenChange}>
                 <Dropdown.Trigger
                   aria-label={profileLabel}
                   aria-haspopup="menu"
                   aria-expanded={isProfileMenuOpen}
-                  className="rounded-full p-1 transition hover:bg-foreground/5"
+                  disabled={isNavigatingToProfile}
+                  className="ml-1 grid size-9 place-items-center rounded-full"
                   onClick={onProfileButtonClick}
                 >
-                  <ChevronDown
-                    className={cn(
-                      "size-5 text-muted-foreground transition-transform duration-200",
-                      isProfileMenuOpen && "rotate-180",
-                    )}
+                  <Image
+                    src={avatarSrc}
+                    alt=""
+                    width={32}
+                    height={32}
+                    className={cn("size-8 rounded-full object-cover ring-1 ring-border transition-shadow", isProfileMenuOpen && "ring-2 ring-foreground")}
                   />
                 </Dropdown.Trigger>
                 <Dropdown.Popover align="end">
                   <Dropdown.Menu>
-                    {isMobile && (
-                      <>
-                        <Dropdown.Item 
-                          label="View profile" 
-                          onClick={() => {
-                            handleProfileClick();
-                            setInternalProfileMenuOpen(false);
-                          }}
-                        />
-                        <Dropdown.Separator />
-                      </>
-                    )}
-                    <Dropdown.Item 
-                      label="Share profile link" 
+                    <Dropdown.Item
+                      label="View profile"
+                      onClick={() => {
+                        handleProfileClick();
+                        setInternalProfileMenuOpen(false);
+                      }}
+                    />
+                    <Dropdown.Separator />
+                    <Dropdown.Item
+                      label="Share profile link"
                       icon={LinkIcon}
                       onClick={async () => {
                         if (user?.username) {
-                          const profileUrl = `${window.location.origin}/u/${user?.username}`;
                           try {
-                            await navigator.clipboard.writeText(profileUrl);
-                            toast.success('Profile link copied to clipboard!');
+                            await navigator.clipboard.writeText(`${window.location.origin}/u/${user.username}`);
+                            toast.success("Profile link copied to clipboard!");
                           } catch (err) {
-                            console.error('Failed to copy profile link:', err);
-                            toast.error('Failed to copy profile link');
+                            console.error("Failed to copy profile link:", err);
+                            toast.error("Failed to copy profile link");
                           }
                         }
                         setInternalProfileMenuOpen(false);
                       }}
                     />
                     <Dropdown.Separator />
-                    <Dropdown.Item 
-                      label="Delete account" 
+                    <Dropdown.Item
+                      label="Delete account"
                       icon={Trash2}
                       onClick={() => {
                         setIsDeleteAccountOpen(true);
@@ -453,120 +264,20 @@ export function Header({
                   </Dropdown.Menu>
                 </Dropdown.Popover>
               </Dropdown.Root>
-            </div>
-          ) : !showMinimal ? (
-            <div className="flex items-center gap-2 pl-8">
-              <Button
-                variant="outline"
-                onClick={() => { window.location.href = "/auth"; }}
-                className="text-sm"
-              >
-                Log in
-              </Button>
-              <Button
-                onClick={() => { window.location.href = "/auth"; }}
-                className="text-sm"
-              >
-                Create account
-              </Button>
-            </div>
-          ) : null}
-          {!showMinimal && (
-          <Sheet open={open} onOpenChange={setOpen}>
-            <Button
-              size="icon"
-              variant="outline"
-              onClick={() => setOpen((prev) => !prev)}
-              className="lg:hidden"
-            >
-              <span className="sr-only">Toggle navigation</span>
-              <MenuIcon className="size-4" />
-            </Button>
-            <SheetContent
-              className="gap-0 bg-background/90 backdrop-blur-md supports-[backdrop-filter]:bg-background/80"
-              showClose={false}
-              side="left"
-            >
-              <SheetHeader className="sr-only">
-                <SheetTitle>Navigation Menu</SheetTitle>
-              </SheetHeader>
-              <button
-                type="button"
-                onClick={() => {
-                  router.push("/");
-                  setOpen(false);
-                }}
-                className="flex items-center gap-2 px-4 pt-8 pb-6 w-full transition hover:bg-white dark:hover:bg-black cursor-pointer rounded-lg"
-              >
-                <PaperboxdMark className="h-9 w-9 text-foreground" />
-                <span
-                  className={cn(
-                    pinyonScript.className,
-                    "text-[2rem] leading-none text-foreground select-none"
-                  )}
-                >
-                  PaperBoxd
-                </span>
+            ) : (
+              <button type="button" onClick={() => router.push("/auth")} className="cw-btn cw-btn-ink cw-btn-sm ml-1">
+                Sign in
               </button>
-              <div className="grid gap-y-2 overflow-y-auto px-4 pb-6">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (isAuthenticated) {
-                      router.push("/recommendations");
-                    } else {
-                      router.push("/auth");
-                    }
-                    setOpen(false);
-                  }}
-                  className={buttonVariants({
-                    variant: "ghost",
-                    className: "justify-start text-base",
-                  })}
-                >
-                  Feed
-                </button>
-                {isAuthenticated && user?.username ? (
-                  <button
-                    onClick={() => {
-                      router.push("/activity");
-                      setOpen(false);
-                    }}
-                    className={buttonVariants({
-                      variant: "ghost",
-                      className: "justify-start text-base",
-                    })}
-                  >
-                    Updates
-                  </button>
-                ) : null}
-              </div>
-              <SheetFooter className="flex flex-col gap-2 px-4 pb-6">
-                <Button variant="outline" className="w-full">
-                  Log in
-                </Button>
-                <Button className="w-full">Create account</Button>
-              </SheetFooter>
-            </SheetContent>
-          </Sheet>
-          )}
-        </div>
-      </nav>
-    </header>
-    {isAuthenticated && user?.username && (
-      <GeneralDiaryEditorDialog
-        open={writeDialogOpen}
-        onOpenChange={setWriteDialogOpen}
-        username={user?.username}
-      />
-    )}
-    <DeleteAccountDialog
-      open={isDeleteAccountOpen}
-      onOpenChange={setIsDeleteAccountOpen}
-    />
+            )}
+          </div>
+        </nav>
+      </header>
+      {isAuthenticated && (
+        <DeleteAccountDialog open={isDeleteAccountOpen} onOpenChange={setIsDeleteAccountOpen} />
+      )}
+      {isAuthenticated && user?.username && (
+        <GeneralDiaryEditorDialog open={writeOpen} onOpenChange={setWriteOpen} username={user.username} />
+      )}
     </>
   );
 }
-

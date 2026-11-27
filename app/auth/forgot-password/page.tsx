@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Loader2, ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "@/components/ui/auth/auth-shell";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 const forgotPasswordSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -91,7 +92,7 @@ export default function ForgotPasswordPage() {
                 <div className="pt-4">
                   <Button
                     variant="outline"
-                    className="w-full"
+                    className="cw-btn cw-btn-line cw-btn-lg w-full border-0"
                     onClick={() => router.push("/auth")}
                   >
                     Back to Sign In
@@ -108,8 +109,8 @@ export default function ForgotPasswordPage() {
                     placeholder="Enter your email"
                     disabled={isLoading}
                     className={cn(
-                      "border border-border bg-background/95 px-4 focus-visible:border-black focus-visible:ring-0 focus-visible:ring-offset-0",
-                      errors.email && "border-destructive"
+                      "h-12 rounded-[14px] border-0 bg-card px-4 text-[15px] shadow-[inset_0_0_0_1px_var(--input)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--foreground)] focus-visible:ring-0 focus-visible:ring-offset-0",
+                      errors.email && "shadow-[inset_0_0_0_1.5px_var(--destructive)]"
                     )}
                     {...register("email")}
                   />
@@ -120,10 +121,10 @@ export default function ForgotPasswordPage() {
                   ) : null}
                 </div>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
+                <Button type="submit" className="cw-btn cw-btn-ink cw-btn-lg w-full disabled:opacity-40" disabled={isLoading}>
                   {isLoading ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      <Spinner className="mr-2 h-4 w-4" />
                       Sending...
                     </>
                   ) : (

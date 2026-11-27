@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Playfair_Display } from "next/font/google";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import { ArrowLeft } from "lucide-react";
@@ -12,12 +11,7 @@ import type { DailyAtom, DailyBook } from "@/hooks/use-feed";
 import { DailyShareButton } from "@/components/ui/home/daily";
 import { fromLine, readTime } from "@/lib/daily";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
-});
+const playfair = { className: "font-[family-name:var(--font-playfair)]" }; // loaded once in app/layout.tsx
 
 type Props = { params: Promise<{ slug: string }> };
 

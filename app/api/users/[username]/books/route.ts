@@ -247,6 +247,18 @@ export async function GET(
     const page = Math.floor(parseInt(searchParams.get("offset") ?? "0") / limit) + 1;
 
     switch (type) {
+      case "status": {
+        // One book's shelf + like state ({ isRead, isLiked, isTBR, isOnShelf }); the
+        // lists below are paged, so matching a book against them misses older ones.
+        const bookId = searchParams.get("bookId");
+        if (!bookId) return NextResponse.json({ error: "bookId is required" }, { status: 400 });
+        const { data, status } = await goFetchAuthed(
+          `/api/v1/users/${encodeURIComponent(username)}/bookshelf/${encodeURIComponent(bookId)}/status`,
+        );
+        if (status >= 400) return NextResponse.json({ error: "Failed to fetch book status" }, { status });
+        return NextResponse.json(data);
+      }
+
       case "bookshelf": {
         const { data, status } = await bookshelfApi.get(username, page, limit, "read");
         if (status >= 400) return NextResponse.json({ error: "Failed to fetch bookshelf" }, { status });

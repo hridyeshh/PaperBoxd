@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { useAuth } from "@/components/providers/auth-provider";
 import { cn } from "@/lib/utils";
 import { thoughtPlainText, type Thought } from "@/lib/thoughts";
+import { Cover } from "@/components/ui/shared/cover";
+import { Stars } from "@/components/ui/book/social-proof";
 
 // ── Toggles ───────────────────────────────────────────────────────────────────
 
@@ -137,7 +139,7 @@ export function ThoughtBookChip({ thought }: { thought: Thought }) {
       {thought.rating ? (
         <span className="flex shrink-0 items-center gap-0.5" aria-label={`${thought.rating} out of 5 stars`}>
           {Array.from({ length: 5 }, (_, i) => (
-            <Star key={i} className={cn("h-3 w-3", i < thought.rating! ? "fill-amber-500 text-amber-500" : "text-muted-foreground/40")} />
+            <Star key={i} className={cn("h-3 w-3", i < thought.rating! ? "fill-foreground text-foreground" : "text-muted-foreground/40")} />
           ))}
         </span>
       ) : null}
@@ -228,6 +230,8 @@ export function ThoughtRow({ thought, onOpen, onContinue, onChange }: ThoughtRow
   const { user } = useAuth();
   const t = useThoughtToggles(thought, onChange);
   const text = React.useMemo(() => thoughtPlainText(thought.content), [thought.content]);
+  const bookHref = thought.bookSlug || thought.bookId ? `/b/${encodeURIComponent(thought.bookSlug || thought.bookId!)}` : null;
+  const title = thought.bookTitle || thought.subject;
 
   return (
     <article
@@ -240,83 +244,84 @@ export function ThoughtRow({ thought, onOpen, onContinue, onChange }: ThoughtRow
           onOpen(thought);
         }
       }}
-      className="cursor-pointer border-b border-border/70 px-1 py-4 transition-colors hover:bg-muted/25 focus-visible:bg-muted/30 focus-visible:outline-none sm:px-3"
+      className="cw-trow cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
     >
-      {thought.repostedBy && (
-        <p className="mb-1.5 flex items-center gap-1.5 pl-[26px] text-xs font-medium text-muted-foreground">
-          <Repeat2 className="h-3.5 w-3.5" aria-hidden />
-          {user?.username?.toLowerCase() === thought.repostedBy.username.toLowerCase()
-            ? "You"
-            : thought.repostedBy.name || thought.repostedBy.username}{" "}
-          reposted
-        </p>
-      )}
+      {/* A thought about a book leads with its cover; a general one with its author. */}
+      <div>
+        {thought.bookTitle ? (
+          bookHref ? (
+            <Link href={bookHref} onClick={(e) => e.stopPropagation()} className="block" aria-label={thought.bookTitle}>
+              <Cover src={thought.bookCover} title={thought.bookTitle} author={thought.bookAuthor ?? undefined} sizes="56px" />
+            </Link>
+          ) : (
+            <Cover src={thought.bookCover} title={thought.bookTitle} author={thought.bookAuthor ?? undefined} sizes="56px" />
+          )
+        ) : (
+          <ThoughtAvatar thought={thought} />
+        )}
+      </div>
 
-      <div className="flex gap-3">
-        <ThoughtAvatar thought={thought} />
-
-        <div className="min-w-0 flex-1">
-          <header className="flex items-baseline gap-1.5 text-sm">
-            <span className="truncate font-semibold text-foreground">{thought.authorName}</span>
-            <span className="truncate text-muted-foreground">@{thought.authorUsername}</span>
-            <span className="text-muted-foreground" aria-hidden>·</span>
-            <time dateTime={thought.createdAt} className="shrink-0 text-muted-foreground">
-              {relativeTime(thought.createdAt)}
-            </time>
-            {thought.isPrivate && (
-              <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" title="Only you can see this">
-                <Lock className="h-3 w-3" aria-hidden /> Private
-              </span>
-            )}
-          </header>
-
-          {thought.subject && !thought.bookTitle && (
-            <p className="mt-0.5 text-sm font-semibold text-foreground">{thought.subject}</p>
-          )}
-
-          <p className="mt-1 line-clamp-6 whitespace-pre-line break-words text-[15px] leading-relaxed text-foreground">
-            {text}
+      <div className="min-w-0">
+        {thought.repostedBy && (
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <Repeat2 className="h-3.5 w-3.5" aria-hidden />
+            {user?.username?.toLowerCase() === thought.repostedBy.username.toLowerCase()
+              ? "You"
+              : thought.repostedBy.name || thought.repostedBy.username}{" "}
+            reposted
           </p>
+        )}
 
-          <ThoughtBookChip thought={thought} />
-
-          {thought.threadCount > 0 && (
-            <p className="mt-2.5 text-[13px] font-medium text-primary">
-              Show this thread · {thought.threadCount} more
-            </p>
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {title && <b className="text-[15px] font-semibold tracking-[-0.012em]">{title}</b>}
+          {thought.repostedBy && <span className="text-[13.5px] text-muted-foreground">@{thought.authorUsername}</span>}
+          {thought.rating ? <Stars value={thought.rating} /> : null}
+          <time dateTime={thought.createdAt} className="text-[13.5px] text-muted-foreground">
+            {relativeTime(thought.createdAt)}
+          </time>
+          {thought.isPrivate && (
+            <span className="cw-pill" title="Only you can see this">
+              <Lock className="h-3 w-3" aria-hidden /> Private
+            </span>
           )}
+        </header>
 
-          <div className="mt-2 flex max-w-sm items-center justify-between">
-            {t.isOwn && onContinue ? (
-              <ActionButton label="Add to thread" onClick={() => onContinue(thought)}>
-                <MessageSquarePlus className="h-[18px] w-[18px]" />
-              </ActionButton>
-            ) : (
-              <span className="w-9" />
-            )}
-            <ActionButton
-              label={t.isReposted ? "Undo repost" : t.isOwn ? "You can't repost your own thought" : "Repost"}
-              count={t.repostsCount}
-              active={t.isReposted}
-              activeClass="text-emerald-600 dark:text-emerald-400"
-              disabled={!!t.isOwn || thought.isPrivate}
-              onClick={t.toggleRepost}
-            >
-              <Repeat2 className="h-[18px] w-[18px]" />
+        <p className="cw-body mt-2 line-clamp-6 whitespace-pre-line break-words">{text}</p>
+
+        {thought.threadCount > 0 && (
+          <p className="mt-2.5 text-[13px] font-medium">Show this thread · {thought.threadCount} more</p>
+        )}
+
+        <div className="mt-2 flex max-w-sm items-center justify-between">
+          {t.isOwn && onContinue ? (
+            <ActionButton label="Add to thread" onClick={() => onContinue(thought)}>
+              <MessageSquarePlus className="h-[18px] w-[18px]" />
             </ActionButton>
-            <ActionButton
-              label={t.isLiked ? "Unlike" : "Like"}
-              count={t.likesCount}
-              active={t.isLiked}
-              activeClass="text-rose-600 dark:text-rose-400"
-              onClick={t.toggleLike}
-            >
-              <Heart className={cn("h-[18px] w-[18px] transition-transform group-active/action:scale-90", t.isLiked && "fill-current")} />
-            </ActionButton>
-            <ActionButton label="Share link" onClick={() => shareThoughtLink(thought)}>
-              <Share className="h-[18px] w-[18px]" />
-            </ActionButton>
-          </div>
+          ) : (
+            <span className="w-9" />
+          )}
+          <ActionButton
+            label={t.isReposted ? "Undo repost" : t.isOwn ? "You can't repost your own thought" : "Repost"}
+            count={t.repostsCount}
+            active={t.isReposted}
+            activeClass="text-emerald-600 dark:text-emerald-400"
+            disabled={!!t.isOwn || thought.isPrivate}
+            onClick={t.toggleRepost}
+          >
+            <Repeat2 className="h-[18px] w-[18px]" />
+          </ActionButton>
+          <ActionButton
+            label={t.isLiked ? "Unlike" : "Like"}
+            count={t.likesCount}
+            active={t.isLiked}
+            activeClass="text-rose-600 dark:text-rose-400"
+            onClick={t.toggleLike}
+          >
+            <Heart className={cn("h-[18px] w-[18px] transition-transform group-active/action:scale-90", t.isLiked && "fill-current")} />
+          </ActionButton>
+          <ActionButton label="Share link" onClick={() => shareThoughtLink(thought)}>
+            <Share className="h-[18px] w-[18px]" />
+          </ActionButton>
         </div>
       </div>
     </article>

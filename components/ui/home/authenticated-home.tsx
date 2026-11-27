@@ -1,50 +1,48 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import Link from "next/link";
+import { ArrowRight, Minus, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/components/providers/auth-provider";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import BookLoader from "@/components/ui/features/book-loader";
-import { createBookSlug } from "@/lib/utils/book-slug";
 import { cn } from "@/lib/utils";
-import { Playfair_Display } from "next/font/google";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/primitives/dialog";
-import { useCommunity, type NowCard } from "@/hooks/use-community";
-import { SuggestedReaders } from "@/components/ui/home/suggested-readers";
 import { track } from "@/lib/analytics";
+import { timeAgo } from "@/lib/activity-transform";
+import { useCommunity, type NowCard } from "@/hooks/use-community";
 import { useFeed, type FeedModule } from "@/hooks/use-feed";
+import { Cover } from "@/components/ui/shared/cover";
+import { Spinner } from "@/components/ui/shared/spinner";
+import { Avatar, Stars } from "@/components/ui/book/social-proof";
+import { BookCarousel } from "@/components/ui/home/book-carousel";
+import { SuggestedReaders } from "@/components/ui/home/suggested-readers";
 import { SurpriseMe } from "@/components/ui/home/surprise-me";
-import { DailySection } from "@/components/ui/home/daily";
+import { DailyCard, DailySection } from "@/components/ui/home/daily";
+import { celebrateStreakIfFirstLog } from "@/components/ui/features/streak-takeover";
+import {
+  SHELVES,
+  bookHref,
+  mapBook,
+  mapCommunityBooks,
+  mapFeedBook,
+  moduleShelfKey,
+  type BookItem,
+} from "@/components/ui/home/shelves";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-interface BookItem {
-  id: string;
-  _id?: string;
-  title: string;
-  authors: string[];
-  description: string;
-  publishedDate: string;
-  cover: string;
-  isbn?: string;
-  isbn13?: string;
-  openLibraryId?: string;
-  isbndbId?: string;
-  averageRating?: number;
-  ratingsCount?: number;
-  pageCount?: number;
-  author?: string;
-  slug?: string;
-  label?: string;
-  reasonType?: string;
-  /** Server confidence tier as a sentence ("Wild card"), shown under the reason. */
-  confidence?: string;
+/** Five parts of the day; `null` (before mount) says welcome back. */
+function greetingFor(hour: number | null, name: string): string {
+  if (hour === null) return `Welcome back, ${name}.`;
+  if (hour < 5) return `Still up, ${name}?`;
+  if (hour < 12) return `Good morning, ${name}.`;
+  if (hour < 17) return `Good afternoon, ${name}.`;
+  if (hour < 21) return `Good evening, ${name}.`;
+  return `Winding down, ${name}?`;
 }
+
+/**
+ * Signed-in home (canvas project/Home.dc.html): greeting, your reading, today's
+ * Daily, your streak, your people, then two shelves. Every other shelf lives in
+ * Explore (/feed), linked from the panel at the bottom.
+ */
 
 interface CurrentlyReadingBook {
   bookId: string;
@@ -54,70 +52,8 @@ interface CurrentlyReadingBook {
   currentPage: number;
   totalPages: number;
   updatedAt: string | null;
+  slug?: string;
 }
-
-/** FeedBook (Go BookCandidate shape) → BookItem for the existing carousel. */
-function mapFeedBook(b: { id: string; title: string; authors: string[]; cover_url: string; reason?: string; reasonType?: string; confidence?: string }): BookItem | null {
-  return mapBook({
-    id: b.id,
-    title: b.title,
-    authors: b.authors,
-    cover: b.cover_url,
-    reason: b.reason,
-    reasonType: b.reasonType,
-    confidence: b.confidence,
-  });
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapBook(b: any): BookItem | null {
-  const id = b?.id || b?._id;
-  if (!id) return null;
-  return {
-    id,
-    _id: b._id || id,
-    title: b.title || "Unknown Title",
-    authors: Array.isArray(b.authors)
-      ? b.authors
-      : b.authors
-      ? [b.authors]
-      : b.author
-      ? [b.author]
-      : ["Unknown Author"],
-    description: b.description || "",
-    publishedDate: b.publishedDate || "",
-    cover: b.cover || "",
-    isbn: b.isbn,
-    isbn13: b.isbn13,
-    openLibraryId: b.openLibraryId,
-    isbndbId: b.isbndbId,
-    averageRating: b.averageRating,
-    ratingsCount: b.ratingsCount,
-    pageCount: b.pageCount,
-    // The recommendation pool ships a server-authored reason with every book
-    // ("Maya read this", "You read more by Le Guin"). It was being fetched and
-    // dropped here, so every personalised carousel looked like a random shelf.
-    label: b.reason,
-    reasonType: b.reasonType,
-    confidence: b.confidence,
-  };
-}
-
-function goToBook(router: ReturnType<typeof useRouter>, book: BookItem | { bookId: string; title: string; isbn?: string; isbn13?: string }) {
-  const isCurrentlyReading = "bookId" in book;
-  if (!isCurrentlyReading && (book as BookItem).slug) return router.push(`/b/${(book as BookItem).slug}`);
-  const id = isCurrentlyReading ? book.bookId : (book as BookItem).isbn13 || (book as BookItem).isbn || (book as BookItem).openLibraryId || (book as BookItem).isbndbId || (book as BookItem)._id || book.id;
-  const bookId = isCurrentlyReading ? book.bookId : id as string;
-  if (!bookId) return router.push(`/b/${createBookSlug(book.title)}`);
-  const isISBN = /^(\d{10}|\d{13})$/.test(bookId);
-  const isOL = bookId.startsWith("OL") || bookId.startsWith("/works/");
-  const isMongo = /^[0-9a-fA-F]{24}$/.test(bookId);
-  const isClean = /^[a-zA-Z0-9_-]+$/.test(bookId) && !bookId.includes(" ") && !bookId.includes("+");
-  if (isISBN || isOL || isMongo || isClean) return router.push(`/b/${bookId}`);
-  router.push(`/b/${createBookSlug(book.title)}`);
-}
-
-// ── Types for progress API response ──────────────────────────────────────────
 
 interface ProgressLastBook {
   book_id: string;
@@ -129,273 +65,9 @@ interface ProgressLastBook {
   total_pages: number;
 }
 
-// ── Hero strip ────────────────────────────────────────────────────────────────
-
-function HeroStrip({
-  currentBook,
-  username,
-  greeting,
-  todayPages,
-  sessions,
-  weekBars,
-  progressLoading,
-  tbrCount,
-  tbrPick,
-}: {
-  currentBook: CurrentlyReadingBook | null;
-  username: string;
-  /** Server-authored, in the reader's time zone ("Good evening."). */
-  greeting?: string;
-  todayPages: number;
-  sessions: number;
-  weekBars: number[];
-  progressLoading: boolean;
-  tbrCount: number;
-  tbrPick: CurrentlyReadingBook | null;
-}) {
-  const router = useRouter();
-  const maxBar = Math.max(...weekBars, 1);
-  const dayLabels = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    return ["S", "M", "T", "W", "T", "F", "S"][d.getDay()];
-  });
-
-  return (
-    <section className="relative rounded-2xl overflow-hidden border border-border bg-muted/20 p-4 sm:p-7">
-      {/* Subtle grid background */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right,rgba(100,116,139,.05) 1px,transparent 1px)," +
-            "linear-gradient(to bottom,rgba(100,116,139,.05) 1px,transparent 1px)",
-          backgroundSize: "36px 36px",
-          maskImage: "radial-gradient(ellipse at center,#000 30%,transparent 80%)",
-          WebkitMaskImage: "radial-gradient(ellipse at center,#000 30%,transparent 80%)",
-        }}
-      />
-
-      <div className="relative grid items-center gap-6 md:gap-9 grid-cols-1 md:grid-cols-[3fr_2fr]">
-        {/* Left */}
-        <div>
-          <h1 className={cn(playfair.className, "text-4xl font-semibold tracking-tight leading-[1.05] text-foreground")}>
-            {greeting ? greeting.replace(/\.$/, "") : "Welcome back"}, {username}.<br />
-            <span className="italic font-normal text-2xl text-muted-foreground">
-              What are you reading?
-            </span>
-          </h1>
-
-          {/* Currently reading card */}
-          {progressLoading ? (
-            <div className="mt-5 bg-background border border-border rounded-2xl p-4 flex gap-4 animate-pulse">
-              <div className="rounded-lg bg-muted shrink-0" style={{ width: 72, aspectRatio: "2/3" }} />
-              <div className="flex-1 min-w-0 flex flex-col gap-2 justify-center">
-                <div className="h-2.5 w-24 bg-muted rounded-full" />
-                <div className="h-5 w-3/4 bg-muted rounded-full" />
-                <div className="h-3 w-1/3 bg-muted rounded-full" />
-                <div className="mt-2 h-1 bg-muted rounded-full w-full" />
-              </div>
-              <div className="self-center shrink-0 h-9 w-24 bg-muted rounded-full" />
-            </div>
-          ) : currentBook ? (
-            <div
-              className="mt-5 bg-background border border-border rounded-2xl p-4 flex gap-4 cursor-pointer hover:shadow-md transition-shadow"
-              onClick={() => goToBook(router, currentBook)}
-            >
-              <div
-                className="relative shrink-0 rounded-lg overflow-hidden shadow-md"
-                style={{ width: 72, aspectRatio: "2/3" }}
-              >
-                {currentBook.cover ? (
-                  <Image
-                    src={currentBook.cover}
-                    alt={currentBook.title}
-                    fill
-                    className="object-cover"
-                    sizes="72px"
-                    unoptimized
-                  />
-                ) : (
-                  <div
-                    className="absolute inset-0 flex items-end p-1.5"
-                    style={{ background: `hsl(${(currentBook.title.charCodeAt(0) * 7) % 360},35%,45%)` }}
-                  >
-                    <span className={cn(playfair.className, "text-[10px] text-white/80 font-semibold leading-tight line-clamp-3")}>
-                      {currentBook.title}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-mono text-[9.5px] tracking-[0.22em] uppercase text-muted-foreground">
-                  Currently reading
-                </div>
-                <div className={cn(playfair.className, "text-xl font-semibold text-foreground mt-1 leading-tight line-clamp-2")}>
-                  {currentBook.title}
-                </div>
-                <div className="text-xs text-muted-foreground mt-0.5">{currentBook.author}</div>
-                {currentBook.totalPages > 0 && (
-                  <div className="mt-3">
-                    <div className="h-1 bg-muted rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-foreground rounded-full transition-all"
-                        style={{
-                          width: `${Math.min(100, Math.round((currentBook.currentPage / currentBook.totalPages) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="font-mono text-[10px] tracking-widest text-muted-foreground mt-1.5">
-                      p.{currentBook.currentPage} of {currentBook.totalPages} ·{" "}
-                      {Math.round((currentBook.currentPage / currentBook.totalPages) * 100)}%
-                    </div>
-                  </div>
-                )}
-              </div>
-              <button
-                className="self-center shrink-0 bg-foreground text-background px-5 py-2.5 rounded-full text-sm font-semibold hover:opacity-85 transition-opacity cursor-pointer"
-                onClick={(e) => { e.stopPropagation(); goToBook(router, currentBook); }}
-              >
-                Log pages
-              </button>
-            </div>
-          ) : tbrPick ? (
-            <div
-              className="mt-5 bg-background border border-border rounded-2xl p-4 flex gap-4 cursor-pointer hover:shadow-md transition-shadow"
-              onClick={() => { track("tbr_nudge_clicked", { tbr_count: tbrCount }, tbrPick.bookId); goToBook(router, tbrPick); }}
-            >
-              <div className="relative shrink-0 rounded-lg overflow-hidden shadow-md" style={{ width: 72, aspectRatio: "2/3" }}>
-                {tbrPick.cover ? (
-                  <Image src={tbrPick.cover} alt={tbrPick.title} fill className="object-cover" sizes="72px" unoptimized />
-                ) : (
-                  <div className="absolute inset-0" style={{ background: `hsl(${(tbrPick.title.charCodeAt(0) * 7) % 360},35%,45%)` }} />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-mono text-[9.5px] tracking-[0.22em] uppercase text-muted-foreground">
-                  {tbrCount === 1 ? "1 book waiting on your TBR" : `${tbrCount} books waiting on your TBR`}
-                </div>
-                <div className={cn(playfair.className, "text-xl font-semibold text-foreground mt-1 leading-tight line-clamp-2")}>
-                  Start with <em className="font-normal">{tbrPick.title}</em>?
-                </div>
-                <div className="text-xs text-muted-foreground mt-0.5">{tbrPick.author}</div>
-                <button
-                  className="mt-3 text-[11.5px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer tracking-wide p-0"
-                  onClick={(e) => { e.stopPropagation(); router.push(`/u/${username}?tab=Bookshelf`); }}
-                >
-                  See your whole TBR →
-                </button>
-              </div>
-              <button
-                className="self-center shrink-0 bg-foreground text-background px-5 py-2.5 rounded-full text-sm font-semibold hover:opacity-85 transition-opacity cursor-pointer"
-                onClick={(e) => { e.stopPropagation(); track("tbr_nudge_clicked", { tbr_count: tbrCount }, tbrPick.bookId); goToBook(router, tbrPick); }}
-              >
-                Open book
-              </button>
-            </div>
-          ) : (
-            <div className="mt-5 bg-background border border-dashed border-border rounded-2xl p-4 flex items-center gap-3">
-              <div className="rounded-lg bg-muted shrink-0" style={{ width: 48, aspectRatio: "2/3" }} />
-              <div className="flex-1">
-                <div className="text-sm font-medium text-foreground">What are you reading?</div>
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  Find a book and mark it as reading — pages you log show up here.
-                </div>
-              </div>
-              <button
-                className="shrink-0 bg-foreground text-background px-4 py-2 rounded-full text-xs font-semibold hover:opacity-85 transition-opacity cursor-pointer"
-                onClick={() => router.push("/search")}
-              >
-                Find a book
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Right: weekly stats */}
-        {progressLoading ? (
-          <div className="bg-background border border-border rounded-2xl p-5 self-start animate-pulse">
-            <div className="h-2.5 w-16 bg-muted rounded-full mb-4" />
-            <div className="grid grid-cols-2 gap-3 mb-5">
-              <div>
-                <div className="h-8 w-10 bg-muted rounded-md" />
-                <div className="h-2.5 w-16 bg-muted rounded-full mt-2" />
-              </div>
-              <div>
-                <div className="h-8 w-10 bg-muted rounded-md" />
-                <div className="h-2.5 w-20 bg-muted rounded-full mt-2" />
-              </div>
-            </div>
-            <div className="h-2.5 w-20 bg-muted rounded-full mb-3" />
-            <div className="flex items-end gap-1.5" style={{ height: 36 }}>
-              {[0.4, 0.7, 0.3, 1, 0.5, 0.6, 0.2].map((h, i) => (
-                <div key={i} className="flex-1 rounded-sm bg-muted" style={{ height: `${Math.round(h * 36)}px` }} />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="bg-background border border-border rounded-2xl p-5 self-start">
-            <div className="mb-3.5">
-              <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
-                This week
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className={cn(playfair.className, "text-[32px] font-semibold text-foreground leading-none")}>
-                  {todayPages}
-                </div>
-                <div className="text-[11.5px] text-muted-foreground mt-1">pages today</div>
-              </div>
-              <div>
-                <div className={cn(playfair.className, "text-[32px] font-semibold text-foreground leading-none")}>
-                  {sessions}
-                </div>
-                <div className="text-[11.5px] text-muted-foreground mt-1">books logged</div>
-              </div>
-            </div>
-
-            {/* 7-day bars */}
-            <div className="mt-4">
-              <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground mb-2">
-                Last 7 days
-              </div>
-              <div className="flex items-end gap-1.5" style={{ height: 36 }}>
-                {weekBars.map((v, i) => {
-                  // Empty days: 2px ghost line. Active days: scale 10-36px so
-                  // even a single page on Monday shows as a visible bar.
-                  const height = v > 0 ? Math.max(10, Math.round((v / maxBar) * 36)) : 2;
-                  return (
-                    <div
-                      key={i}
-                      className={cn(
-                        "flex-1 rounded-sm transition-all",
-                        v > 0 ? "bg-foreground" : "bg-muted opacity-40"
-                      )}
-                      style={{ height: `${height}px` }}
-                      title={v > 0 ? `${v} ${v === 1 ? "page" : "pages"}` : "No activity"}
-                    />
-                  );
-                })}
-              </div>
-              <div className="flex gap-1.5 mt-1.5">
-                {dayLabels.map((d, i) => (
-                  <div key={i} className="flex-1 text-center font-mono text-[10px] text-muted-foreground">{d}</div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-// ── Friends rail ──────────────────────────────────────────────────────────────
-
 interface FriendActivity {
   id: string;
+  type: string;
   username: string;
   userName: string;
   /** Set by groupActivities when several people did the same thing. */
@@ -405,34 +77,17 @@ interface FriendActivity {
   bookId: string;
   bookTitle: string;
   bookSlug: string | null;
+  bookCover: string | null;
+  rating?: number;
   timestamp: string;
 }
 
-function formatTimeAgo(timestamp: string | Date | undefined | null): string {
-  if (!timestamp) return "";
-  const d = new Date(timestamp);
-  if (isNaN(d.getTime())) return "";
-  const diffMs = Date.now() - d.getTime();
-  if (diffMs < 0) return "Just now";
-  const mins = Math.floor(diffMs / 60000);
-  const hours = Math.floor(diffMs / 3600000);
-  const days = Math.floor(diffMs / 86400000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  if (days === 1) return "Yesterday";
-  return `${days}d ago`;
-}
-
-function avatarHue(username: string): number {
-  let h = 0;
-  for (let i = 0; i < username.length; i++) h = (h * 31 + username.charCodeAt(i)) % 360;
-  return h;
-}
+const crHref = (b: CurrentlyReadingBook) => bookHref({ id: b.bookId, slug: b.slug, title: b.title });
+const firstWord = (s: string) => s.trim().split(/\s+/)[0] ?? s;
 
 /**
- * Collapses several people acting on the same book into one story, so a rail
- * reads "3 people you follow started Dune" instead of the same cover three
+ * Collapses several people acting on the same book into one story, so the
+ * rail reads "Aditi and 2 others started Dune" instead of the same cover three
  * times. The newest row wins the timestamp and the link.
  */
 function groupActivities(activities: FriendActivity[]): FriendActivity[] {
@@ -453,89 +108,268 @@ function groupActivities(activities: FriendActivity[]): FriendActivity[] {
     const others = group.length - 1;
     return {
       ...first,
-      // The card renders "@username" above and "<action> <title>" below, so the
-      // extra people belong in the username slot.
-      username: first.username,
       userName: `${first.userName || first.username} and ${others} other${others === 1 ? "" : "s"}`,
       groupCount: group.length,
     };
   });
 }
 
-function FriendsRail({
-  activities,
-  eyebrow = "Your friends · this week",
-  title = "Between covers.",
+// ── Continue reading ──────────────────────────────────────────────────────────
+
+function NowCardView({
+  book,
+  next,
+  username,
+  onLogged,
 }: {
-  activities: FriendActivity[];
-  eyebrow?: string;
-  title?: string;
+  book: CurrentlyReadingBook;
+  /** A second book in progress, for the "Pick up" row. */
+  next: CurrentlyReadingBook | null;
+  username: string;
+  onLogged: (bookId: string, page: number) => void;
 }) {
-  const router = useRouter();
-  if (activities.length === 0) return null;
-  const shown = groupActivities(activities).slice(0, 5);
+  const [logging, setLogging] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const max = book.totalPages > 0 ? book.totalPages : Infinity;
+  const clamp = (n: number) => Math.max(0, Math.min(max, Math.round(n)));
+  const draftN = draft === "" ? book.currentPage : clamp(parseInt(draft, 10) || 0);
+  const pct = book.totalPages > 0 ? Math.min(100, Math.round((book.currentPage / book.totalPages) * 100)) : null;
+  const href = crHref(book);
+
+  // Same endpoint and celebrations as the book page's progress row.
+  const save = async () => {
+    const prev = book.currentPage;
+    const n = draftN;
+    if (n === prev) return setLogging(false);
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(username)}/reading-progress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId: book.bookId, pagesRead: n }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = (await res.json().catch(() => ({}))) as { isComplete?: boolean };
+      onLogged(book.bookId, n);
+      setLogging(false);
+      if (data.isComplete) {
+        track("book_finished", {}, book.bookId);
+        toast.success(`Finished ${book.title}`, { action: { label: "Rate it", onClick: () => { window.location.href = href; } } });
+      } else if (n > prev) {
+        toast.success(`Logged ${n - prev} ${n - prev === 1 ? "page" : "pages"}`);
+      } else {
+        toast.success(`Now on page ${n}`);
+      }
+      if (n > prev) void celebrateStreakIfFirstLog(username);
+    } catch {
+      toast.error("Failed to update reading progress");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <section className="mt-6">
-      <div className="flex justify-between items-baseline mb-2.5">
-        <div>
-          <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
-            {eyebrow}
-          </div>
-          <h2 className={cn(playfair.className, "text-[22px] font-semibold text-foreground mt-0.5")}>
-            {title}
-          </h2>
+    <div className="cw-now">
+      <Link href={href} className="cw-now-cv">
+        <Cover src={book.cover} title={book.title} author={book.author} sizes="150px" />
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <span className="cw-label">Continue reading</span>
+          <Link href={href} className="cw-h2 line-clamp-2 hover:underline hover:underline-offset-4">{book.title}</Link>
+          {book.author && <span className="text-sm text-muted-foreground">{book.author}</span>}
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5 mt-2.5">
-        {shown.map((a) => (
-          <div
-            key={a.id}
-            className="bg-muted/25 border border-border rounded-2xl p-3.5 flex flex-col gap-2.5 min-h-[110px] cursor-pointer hover:shadow-sm hover:border-border/60 transition-all"
-            onClick={() => router.push(`/u/${a.username}`)}
-          >
-            <div className="flex items-center gap-2">
-              {a.userAvatar ? (
-                <div className="w-7 h-7 rounded-full shrink-0 overflow-hidden">
-                  <Image src={a.userAvatar} alt={a.username} width={28} height={28} className="object-cover w-full h-full" unoptimized />
-                </div>
-              ) : (
-                <div
-                  className="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-[10px] font-semibold text-white"
-                  style={{ background: `hsl(${avatarHue(a.username)}, 45%, 55%)` }}
-                >
-                  {(a.userName || a.username).charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="text-xs font-semibold text-foreground truncate flex-1">
-                {a.groupCount && a.groupCount > 1 ? a.userName : `@${a.username}`}
-              </div>
-            </div>
-            <div
-              className="text-xs text-foreground/75 leading-snug flex-1 cursor-pointer"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (a.bookSlug) router.push(`/b/${a.bookSlug}`);
-                else router.push(`/b/${a.bookId}`);
-              }}
-            >
-              {a.action}{" "}
-              <em className={cn(playfair.className)} style={{ fontStyle: "italic" }}>{a.bookTitle}</em>
-            </div>
-            <div className="font-mono text-[9.5px] tracking-[0.05em] text-muted-foreground">
-              {formatTimeAgo(a.timestamp)}
+        {pct !== null && (
+          <div className="flex flex-col gap-2">
+            <div className="cw-bar !h-2"><i style={{ width: `${pct}%` }} /></div>
+            <div className="flex justify-between text-sm">
+              <span className="cw-num">p. {book.currentPage} of {book.totalPages}</span>
+              <span className="cw-num text-muted-foreground">{pct}%</span>
             </div>
           </div>
-        ))}
+        )}
+        {logging ? (
+          <form
+            className="cw-fadeUp flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <button type="button" onClick={() => setDraft(String(clamp(draftN - 1)))} disabled={draftN <= 0} aria-label="One page back" className="cw-btn cw-btn-soft cw-btn-icon disabled:opacity-40">
+              <Minus className="h-4 w-4" />
+            </button>
+            <label htmlFor="home-page" className="sr-only">Page you’re on</label>
+            <input
+              id="home-page"
+              autoFocus
+              inputMode="numeric"
+              value={draft === "" ? String(book.currentPage) : draft}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+              onKeyDown={(e) => e.key === "Escape" && setLogging(false)}
+              className="cw-num h-11 w-[110px] rounded-full bg-secondary text-center text-[15px] font-semibold focus:outline-none focus-visible:shadow-[inset_0_0_0_1.5px_var(--foreground)]"
+            />
+            <button type="button" onClick={() => setDraft(String(clamp(draftN + 1)))} disabled={draftN >= max} aria-label="One page forward" className="cw-btn cw-btn-soft cw-btn-icon disabled:opacity-40">
+              <Plus className="h-4 w-4" />
+            </button>
+            <button type="submit" disabled={saving || draftN === book.currentPage} className="cw-btn cw-btn-ink disabled:opacity-50">
+              {saving && <Spinner />}
+              Save page {draftN}
+            </button>
+            <button type="button" onClick={() => setLogging(false)} className="cw-btn">Cancel</button>
+          </form>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => { setDraft(""); setLogging(true); }} className="cw-btn cw-btn-ink">Log pages</button>
+            <Link href={href} className="cw-btn cw-btn-line">Finished it</Link>
+            <Link href={`${href}#your-rating`} className="cw-btn cw-btn-soft">Write a line</Link>
+          </div>
+        )}
+        {next && (
+          <div className="cw-mini-now">
+            <Link href={crHref(next)} className="w-10 shrink-0">
+              <Cover src={next.cover} title={next.title} sizes="40px" />
+            </Link>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <b className="truncate text-sm font-semibold">{next.title}</b>
+              <span className="truncate text-xs text-muted-foreground">
+                {[
+                  next.totalPages > 0 ? `p. ${next.currentPage} of ${next.totalPages}` : next.currentPage > 0 ? `p. ${next.currentPage}` : null,
+                  next.updatedAt ? `last logged ${timeAgo(next.updatedAt)}` : null,
+                ].filter(Boolean).join(" · ")}
+              </span>
+            </div>
+            <Link href={crHref(next)} className="cw-link shrink-0">Pick up</Link>
+          </div>
+        )}
       </div>
-    </section>
+    </div>
   );
 }
 
-// ── Right Now on Paperboxd ────────────────────────────────────────────────────
-// Server-picked live events. The server sends none when too little is
-// happening, and the caller falls back to the community activity rail.
+/** Nothing in progress: the TBR nudge when there is a TBR, else a way to find a book. */
+function NextBookPanel({ tbrPick, tbrCount, username }: { tbrPick: CurrentlyReadingBook | null; tbrCount: number; username: string }) {
+  if (!tbrPick) {
+    return (
+      <div className="cw-now items-center">
+        <span className="cw-empty-cv !w-[96px] shrink-0" aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <span className="cw-label">Nothing on the go</span>
+          <h2 className="cw-h2">Find your next book</h2>
+          <p className="text-sm text-muted-foreground">Mark a book as reading and the pages you log show up here.</p>
+          <div><Link href="/search" className="cw-btn cw-btn-ink">Find a book</Link></div>
+        </div>
+      </div>
+    );
+  }
+  const href = crHref(tbrPick);
+  const nudge = () => track("tbr_nudge_clicked", { tbr_count: tbrCount }, tbrPick.bookId);
+  return (
+    <div className="cw-now">
+      <Link href={href} onClick={nudge} className="cw-now-cv">
+        <Cover src={tbrPick.cover} title={tbrPick.title} author={tbrPick.author} sizes="150px" />
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <span className="cw-label">{tbrCount === 1 ? "1 book waiting on your TBR" : `${tbrCount} books waiting on your TBR`}</span>
+          <Link href={href} onClick={nudge} className="cw-h2 line-clamp-2">Start with {tbrPick.title}?</Link>
+          {tbrPick.author && <span className="text-sm text-muted-foreground">{tbrPick.author}</span>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href={href} onClick={nudge} className="cw-btn cw-btn-ink">Open book</Link>
+          <Link href={`/u/${username}?tab=Bookshelf`} className="cw-btn cw-btn-line">See your whole TBR</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NowSkeleton() {
+  return (
+    <div className="cw-now" aria-hidden>
+      <span className="cw-now-cv"><span className="pb-cover cw-sk !shadow-none" /></span>
+      <div className="flex flex-1 flex-col gap-4">
+        <span className="cw-sk h-3 w-28 rounded" />
+        <span className="cw-sk h-8 w-3/4 rounded-lg" />
+        <span className="cw-sk h-4 w-1/3 rounded" />
+        <span className="cw-sk mt-2 h-2 w-full rounded-full" />
+        <span className="cw-sk h-11 w-72 max-w-full rounded-full" />
+      </div>
+    </div>
+  );
+}
+
+// ── Streak ────────────────────────────────────────────────────────────────────
+
+function StreakCard({ streak, weekBars, todayPages, todayBooks }: { streak: number; weekBars: number[]; todayPages: number; todayBooks: number }) {
+  // weekBars is the last seven days, oldest first; a day is filled when the
+  // reader logged reading on it.
+  const days = weekBars.map((v, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    return { v, label: ["S", "M", "T", "W", "T", "F", "S"][d.getDay()], name: d.toLocaleDateString(undefined, { weekday: "long" }) };
+  });
+  return (
+    <div className="cw-streakc">
+      <div className="flex items-center justify-between">
+        <b className="cw-h3">{streak > 0 ? `${streak}-day streak` : "No streak yet"}</b>
+        <svg viewBox="0 0 24 24" aria-hidden className="h-7 w-7 fill-current text-ember" style={{ animation: streak > 0 ? "cw-flame 2.4s ease-in-out infinite" : undefined }}>
+          <path d="M12 3c.6 3.2 4.8 5 4.8 9.8a4.8 4.8 0 1 1-9.6 0c0-2 .9-3.4 2-4.5.1 1.9.9 3 2 3.3C10.6 8.8 11 6 12 3Z" />
+        </svg>
+      </div>
+      <div className="cw-week" role="list" aria-label="Reading logged in the last 7 days">
+        {days.map((d, i) => (
+          <span
+            key={i}
+            role="listitem"
+            className={d.v > 0 ? "on" : i === 6 ? "today" : undefined}
+            aria-label={`${i === 6 ? "Today" : d.name}: ${d.v > 0 ? "read" : "no reading logged"}`}
+          >
+            {d.label}
+          </span>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {todayPages > 0
+          ? `${todayPages} ${todayPages === 1 ? "page" : "pages"} logged today${todayBooks > 1 ? ` across ${todayBooks} books` : ""}.`
+          : "No pages logged today yet."}
+      </p>
+    </div>
+  );
+}
+
+// ── People ────────────────────────────────────────────────────────────────────
+
+function FriendCard({ a }: { a: FriendActivity }) {
+  const who = a.groupCount && a.groupCount > 1 ? a.userName : a.userName || `@${a.username}`;
+  const verb = a.action.replace(/\s*★+$/, "");
+  return (
+    <div className="cw-fcard cw-rise relative">
+      <div className="flex items-center gap-2">
+        <Link href={`/u/${a.username}`} className="relative z-10 flex min-w-0 items-center gap-2 hover:underline hover:underline-offset-2">
+          <Avatar src={a.userAvatar} name={a.userName || a.username} className="cw-av-sm" />
+          <span className="truncate text-sm"><b className="font-semibold">{who}</b></span>
+        </Link>
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{timeAgo(a.timestamp)}</span>
+      </div>
+      <div className="flex items-start gap-4">
+        <span className="w-[72px] shrink-0"><Cover src={a.bookCover} title={a.bookTitle} sizes="72px" /></span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">{verb}</span>
+          <Link
+            href={a.bookSlug ? `/b/${a.bookSlug}` : `/b/${a.bookId}`}
+            className="line-clamp-3 text-sm font-semibold after:absolute after:inset-0 after:rounded-[22px] after:content-['']"
+          >
+            {a.bookTitle}
+          </Link>
+          {a.rating ? <span className="text-ink-2"><Stars value={a.rating} /></span> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function nowHref(c: NowCard): string | null {
   if (c.book) return `/b/${c.book.slug || c.book.id}`;
@@ -545,148 +379,70 @@ function nowHref(c: NowCard): string | null {
   return null;
 }
 
-function RightNow({ cards }: { cards: NowCard[] }) {
-  const router = useRouter();
-  if (cards.length === 0) return null;
-  return (
-    <section className="mt-8">
-      <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
-        Right now on Paperboxd
+/** A "Right now on Paperboxd" event (server-authored headline) as a friends-style card. */
+export function NowEventCard({ c, className }: { c: NowCard; className?: string }) {
+  const href = nowHref(c);
+  const body = (
+    <>
+      <p className="text-sm font-medium leading-snug">{c.headline}</p>
+      <div className="flex items-start gap-4">
+        {c.book && <span className="w-[72px] shrink-0"><Cover src={c.book.cover} title={c.book.title} sizes="72px" /></span>}
+        <div className="flex min-w-0 flex-col gap-1">
+          {c.book && <b className="line-clamp-2 text-sm font-semibold">{c.book.title}</b>}
+          {c.book?.author && <span className="truncate text-xs text-muted-foreground">{c.book.author}</span>}
+          {c.excerpt && <p className="mt-1 line-clamp-4 text-sm text-ink-2">“{c.excerpt}”</p>}
+        </div>
       </div>
-      <h2 className={cn(playfair.className, "text-[22px] font-semibold text-foreground mt-0.5")}>
-        What&apos;s happening.
-      </h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 mt-3">
-        {cards.map((c) => {
-          const href = nowHref(c);
-          return (
-            <button
-              key={`${c.kind}-${c.book?.id ?? c.listId ?? c.thoughtId ?? c.username}`}
-              type="button"
-              disabled={!href}
-              onClick={() => href && router.push(href)}
-              className="text-left bg-muted/25 border border-border rounded-2xl p-3.5 flex gap-3 hover:shadow-sm hover:border-border/60 transition-all"
-            >
-              {c.book?.cover && (
-                <Image src={c.book.cover} alt={c.book.title} width={44} height={66} className="rounded-sm object-cover shrink-0 w-11 h-[66px]" unoptimized />
-              )}
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="text-[13px] text-foreground leading-snug">{c.headline}</div>
-                {c.excerpt && (
-                  <div className={cn(playfair.className, "text-[13px] italic text-foreground/70 line-clamp-3")}>
-                    &ldquo;{c.excerpt}&rdquo;
-                  </div>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cn("cw-fcard", className)}>{body}</Link>
+  ) : (
+    <div className={cn("cw-fcard", className)}>{body}</div>
   );
 }
 
-// ── Horizontal carousel ───────────────────────────────────────────────────────
-
-function BookCard({ book, onClick, width = "w-[130px]" }: { book: BookItem; onClick: () => void; width?: string }) {
-  // `label` is the server's stated reason this book is on a discovery shelf.
+function SectionHead({ label, title, action }: { label: string; title: string; action?: React.ReactNode }) {
   return (
-    <div className={cn(width, "shrink-0 cursor-pointer group")} onClick={onClick}>
-      <div className="rounded-xl overflow-hidden border border-border/50 bg-background shadow-sm hover:shadow-md transition-all hover:-translate-y-1">
-        <div className="relative overflow-hidden bg-muted" style={{ aspectRatio: "2/3" }}>
-          {book.cover ? (
-            <Image
-              src={book.cover}
-              alt={book.title}
-              fill
-              className="object-cover transition-transform duration-300 group-hover:scale-105"
-              sizes="130px"
-              unoptimized
-            />
-          ) : (
-            <div
-              className="absolute inset-0 flex items-end p-2"
-              style={{ background: `hsl(${(book.title.charCodeAt(0) * 7) % 360}, 35%, 45%)` }}
-            >
-              <span className={cn(playfair.className, "text-xs text-white/80 font-semibold leading-tight")}>
-                {book.title}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className="p-2.5 pb-3">
-          <div className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</div>
-          <div className="text-[10.5px] text-muted-foreground truncate mt-0.5">{book.authors?.[0] || ""}</div>
-          {/* Reasons are now sentences ("Because you loved Stoner"), so two
-              lines rather than one truncated line — a cut-off reason is a
-              reason the reader cannot check. */}
-          {book.label && (
-            <div className="font-mono text-[9px] tracking-[0.06em] text-muted-foreground/80 mt-1 line-clamp-2 leading-snug" title={book.label}>
-              {book.label}
-            </div>
-          )}
-          {book.confidence && (
-            <div className="text-[9px] italic text-foreground/60 mt-0.5 truncate">{book.confidence}</div>
-          )}
-        </div>
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
+      <div className="flex flex-col gap-1">
+        <p className="cw-label">{label}</p>
+        <h2 className="cw-h2">{title}</h2>
       </div>
+      {action}
     </div>
   );
 }
 
-function HomeCarousel({ title, subtitle, books }: { title: string; subtitle?: string; books: BookItem[] }) {
-  const router = useRouter();
-  const [showAll, setShowAll] = useState(false);
-  if (books.length === 0) return null;
-
+function HomeSkeleton() {
   return (
-    <>
-      <section className="bg-background border border-border rounded-2xl p-[18px]">
-        <div className="flex justify-between items-baseline mb-3">
-          <div>
-            <h3 className={cn(playfair.className, "text-lg font-semibold text-foreground")}>{title}</h3>
-            {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            onClick={() => setShowAll(true)}
-            className="text-[11.5px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer tracking-wide"
-          >
-            See all →
-          </button>
+    <div className="cw-wrap pt-10 pb-24" aria-busy="true" aria-label="Loading home">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-3">
+          <span className="cw-sk h-12 w-[min(520px,80vw)] rounded-lg" />
+          <span className="cw-sk h-5 w-[min(420px,70vw)] rounded" />
         </div>
-
-        <div className="flex gap-3 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
-          {books.map((book) => (
-            <BookCard
-              key={book.id}
-              book={book}
-              onClick={() => goToBook(router, book)}
-            />
-          ))}
+        <span className="cw-sk hidden h-[54px] w-40 rounded-full sm:block" />
+      </div>
+      <div className="cw-top">
+        <NowSkeleton />
+        <div className="flex flex-col gap-4">
+          <span className="cw-sk h-[220px] rounded-[28px]" />
+          <span className="cw-sk h-[150px] rounded-[28px]" />
         </div>
-      </section>
-
-      <Dialog open={showAll} onOpenChange={setShowAll}>
-        <DialogContent className="max-w-5xl max-h-[85vh] overflow-hidden flex flex-col p-0">
-          <DialogHeader className="px-6 pt-6 pb-4 border-b border-border/40">
-            <DialogTitle className={cn(playfair.className, "text-2xl font-semibold")}>{title}</DialogTitle>
-            {subtitle && <DialogDescription className="text-sm">{subtitle}</DialogDescription>}
-          </DialogHeader>
-          <div className="overflow-y-auto px-6 py-5">
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {books.map((book) => (
-                <BookCard
-                  key={book.id}
-                  book={book}
-                  width="w-full"
-                  onClick={() => { setShowAll(false); goToBook(router, book); }}
-                />
-              ))}
-            </div>
+      </div>
+      {[0, 1].map((s) => (
+        <div key={s} className="cw-sec-sm !pb-0">
+          <span className="cw-sk mb-3 block h-3 w-32 rounded" />
+          <span className="cw-sk mb-6 block h-8 w-56 rounded-lg" />
+          <div className="flex gap-6 overflow-hidden">
+            {Array.from({ length: 8 }, (_, i) => (
+              <span key={i} className="cw-sk aspect-[2/3] w-[112px] shrink-0 rounded-[3px] md:w-[150px]" />
+            ))}
           </div>
-        </DialogContent>
-      </Dialog>
-    </>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -719,7 +475,7 @@ function readStatsCache(): { stats: unknown; progress: unknown } | null {
 
 export function AuthenticatedHome() {
   const { user, isAuthenticated } = useAuth();
-  // Seed from cache so tab-switching back doesn't show loading spinner
+  // Seed from cache so tab-switching back doesn't show the skeleton
   const [carouselData, setCarouselData] = useState<Record<string, BookItem[]>>(
     () => readCarouselCache()?.data ?? {}
   );
@@ -735,6 +491,11 @@ export function AuthenticatedHome() {
   const [sessions, setSessions] = useState(0);
   const [weekBars, setWeekBars] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
   const [progressLoading, setProgressLoading] = useState(true);
+  // Pages logged from this page, ahead of the stats refetch.
+  const [loggedPages, setLoggedPages] = useState<Record<string, number>>({});
+  const [streak, setStreak] = useState(0);
+  const [showDaily, setShowDaily] = useState(false);
+  const [hour, setHour] = useState<number | null>(null);
 
   const lastFetchRef = useRef(0);
   const hiddenAtRef = useRef(0);
@@ -802,19 +563,26 @@ export function AuthenticatedHome() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [fetchStats]);
 
-  // Discover fallback — shown when personalized carousels are all empty
-  const [discoverBooks, setDiscoverBooks] = useState<BookItem[]>([]);
+  // Greeting from the reader's own clock, not the feed's: a cached feed said
+  // "Good evening" at 1 am. Read after mount (no hydration mismatch) and again
+  // when the tab comes back, so a tab left open overnight catches up.
   useEffect(() => {
-    if (!isAuthenticated) return;
-    fetch("/api/books/landing?limit=20")
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => {
-        if (d?.books?.length) setDiscoverBooks((d.books as Parameters<typeof mapBook>[0][]).map(mapBook).filter(Boolean) as BookItem[]);
-      })
-      .catch(() => {/* non-critical */});
-  }, [isAuthenticated]);
+    const read = () => setHour(new Date().getHours());
+    read();
+    const onVisible = () => { if (document.visibilityState === "visible") read(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
-  // Friends rail — real activity from followed users in the last 7 days
+  useEffect(() => {
+    if (!isAuthenticated || !user?.username) return;
+    fetch(`/api/users/${encodeURIComponent(user.username)}/streak`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (typeof d?.streak === "number") setStreak(d.streak); })
+      .catch(() => {/* the card says "No streak yet" */});
+  }, [isAuthenticated, user?.username]);
+
+  // Friends — real activity from followed users in the last 7 days
   const [friendActivities, setFriendActivities] = useState<FriendActivity[]>([]);
   const [friendsLoaded, setFriendsLoaded] = useState(false);
   const { feed } = useFeed(isAuthenticated);
@@ -834,6 +602,7 @@ export function AuthenticatedHome() {
           })
           .map((a) => ({
             id: a._id as string,
+            type: a.type as string,
             username: (a.username as string) || "",
             userName: (a.userName as string) || "",
             userAvatar: (a.userAvatar as string | null) ?? null,
@@ -841,52 +610,20 @@ export function AuthenticatedHome() {
             bookId: a.bookId as string,
             bookTitle: a.bookTitle as string,
             bookSlug: (a.bookSlug as string | null) ?? null,
+            bookCover: (a.bookCover as string | null) ?? null,
+            rating: typeof a.rating === "number" ? a.rating : undefined,
             timestamp: a.timestamp as string,
           }))
-          .slice(0, 5);
+          .slice(0, 12);
         setFriendActivities(filtered);
         setFriendsLoaded(true);
       })
       .catch(() => { setFriendsLoaded(true); });
   }, [isAuthenticated, user?.username]);
 
-  // Community snapshot: trending carousel always; public activity rail only
-  // when the follow graph is too thin to fill the friends rail.
+  // Community snapshot: the trending shelf; "right now" cards and the public
+  // activity rail stand in for friends when the follow graph is thin.
   const { community } = useCommunity(isAuthenticated);
-  const communityActivities: FriendActivity[] = community.activity
-    .filter((a) => a.username !== user?.username && a.bookId && a.bookTitle)
-    .slice(0, 5)
-    .map((a) => ({
-      id: a._id,
-      username: a.username || "",
-      userName: a.userName || "",
-      userAvatar: a.userAvatar,
-      action: a.action,
-      bookId: a.bookId as string,
-      bookTitle: a.bookTitle as string,
-      bookSlug: a.bookSlug,
-      timestamp: a.timestamp,
-    }));
-  const shelfToBooks = (shelf: typeof community.trendingBooks): BookItem[] =>
-    shelf
-      .filter((b) => b.cover)
-      .map((b) => ({
-        id: b.id,
-        _id: b.id,
-        slug: b.slug,
-        title: b.title,
-        authors: [b.author],
-        description: "",
-        publishedDate: "",
-        cover: b.cover,
-        label: b.label,
-      }));
-  const risingBooks = shelfToBooks(community.rising);
-  const mostTbrBooks = shelfToBooks(community.mostTbr);
-  const hiddenGemBooks = shelfToBooks(community.hiddenGems);
-  const trendingBooks: BookItem[] = community.trendingBooks
-    .filter((b) => b.cover)
-    .map((b) => ({ id: b.id, _id: b.id, slug: b.slug, title: b.title, authors: [b.author], description: "", publishedDate: "", cover: b.cover }));
 
   useEffect(() => {
     if (isAuthenticated) track("feed_viewed");
@@ -933,19 +670,18 @@ export function AuthenticatedHome() {
     load();
   }, [isAuthenticated]);
 
+  if (loading && Object.keys(carouselData).length === 0) return <HomeSkeleton />;
 
-  if (loading && Object.keys(carouselData).length === 0) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <BookLoader size="md" speed="fast" loadingText="Loading…" />
-      </div>
-    );
-  }
+  const username = user?.username || "";
+  const firstName = (user?.name && firstWord(user.name)) || user?.username || "there";
 
-  // Prefer the most recently logged book today; fall back to most recently updated in progress
-  const currentBook: CurrentlyReadingBook | null = lastLoggedBook
+  // Prefer the most recently logged book; fall back to most recently updated in progress
+  const withLogged = (b: CurrentlyReadingBook): CurrentlyReadingBook =>
+    loggedPages[b.bookId] !== undefined ? { ...b, currentPage: loggedPages[b.bookId] } : b;
+  const currentBookRaw: CurrentlyReadingBook | null = lastLoggedBook
     ? {
         bookId: lastLoggedBook.book_id,
+        slug: lastLoggedBook.slug,
         title: lastLoggedBook.title,
         cover: lastLoggedBook.cover,
         author: lastLoggedBook.author,
@@ -954,13 +690,13 @@ export function AuthenticatedHome() {
         updatedAt: null,
       }
     : (currentlyReading[0] ?? null);
+  const currentBook = currentBookRaw ? withLogged(currentBookRaw) : null;
+  const nextRaw = currentBook ? currentlyReading.find((b) => b.bookId !== currentBook.bookId) : null;
+  const nextBook = nextRaw ? withLogged(nextRaw) : null;
+
   // Go returns one recommendation pool — "recommended" is the full pool,
   // "friends"/"favorites" are subsets filtered by reason. Dedupe so each book
-  // appears in at most one carousel. Priority: friends > favorites > recommended.
-  const rawFriends    = carouselData["friends"] ?? [];
-  const rawRecommend  = carouselData["recommended"] ?? [];
-  const rawFavorites  = carouselData["favorites"] ?? [];
-
+  // appears on at most one shelf. Priority: friends > favorites > recommended.
   const used = new Set<string>();
   const feedModules: FeedModule[] = (feed?.modules ?? []).filter((m) => m.books.length > 0);
   for (const m of feedModules) for (const b of m.books) used.add(b.id);
@@ -976,167 +712,169 @@ export function AuthenticatedHome() {
     }
     return out;
   };
+  const friendBooks = dedupe(carouselData["friends"] ?? []);
+  const favBooks    = dedupe(carouselData["favorites"] ?? []);
+  const recBooks    = dedupe(carouselData["recommended"] ?? []);
 
-  const friendBooks = dedupe(rawFriends);
-  const favBooks    = dedupe(rawFavorites);
-  const recBooks    = dedupe(rawRecommend);
-  const username    = user?.username || (user?.name ? user.name.split(" ")[0] : "") || "there";
-
-  // For you: at most four books, each with its reason. The first server
-  // module when there is one, else the legacy personal pool.
+  // Picked for you: the first server module when there is one, else the
+  // legacy personal pool. Eight books, each with its reason.
   const firstModule = feedModules[0];
-  const forYouFromFeed = !!firstModule;
   const forYou = firstModule
-    ? {
-        title: firstModule.title,
-        subtitle: firstModule.subtitle,
-        books: firstModule.books.slice(0, 4).map(mapFeedBook).filter((b): b is BookItem => b !== null),
-        twin: firstModule.twin,
-      }
+    ? { label: firstModule.title, books: firstModule.books.slice(0, 8).map(mapFeedBook).filter((b): b is BookItem => b !== null), twin: firstModule.twin }
     : recBooks.length > 0
-      ? { title: "For you", subtitle: "Picked from what you've read, rated and followed.", books: recBooks.slice(0, 4), twin: undefined }
+      ? { label: "Worth your shelf", books: recBooks.slice(0, 8), twin: undefined }
       : null;
 
+  // Trending keeps its real rank even when a cover is missing.
+  const trending = community.trendingBooks
+    .map((b, i) => ({ id: b.id, title: b.title, author: b.author, cover: b.cover, rank: i + 1, href: `/b/${b.slug || b.id}` }))
+    .filter((b) => b.cover)
+    .slice(0, 8);
+
+  // Every shelf that left home, as an Explore chip (only the ones with books).
+  const moved = [
+    ...feedModules.slice(1).map((m) => ({ key: moduleShelfKey(m.kind), label: m.title })),
+    ...SHELVES.filter((s) => {
+      if (s.key === "rising") return mapCommunityBooks(community.rising).length >= 4;
+      if (s.key === "tbr") return mapCommunityBooks(community.mostTbr).length >= 4;
+      if (s.key === "gems") return mapCommunityBooks(community.hiddenGems).length >= 4;
+      if (s.key === "friends") return friendBooks.length > 0;
+      if (s.key === "worth") return recBooks.length > 0;
+      if (s.key === "taste") return favBooks.length > 0;
+      return s.key === "discover";
+    }),
+  ];
+
+  // The lead line: only what the data says.
+  const pagesLeft = currentBook && currentBook.totalPages > currentBook.currentPage ? currentBook.totalPages - currentBook.currentPage : 0;
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const friendFinished = friendActivities.find(
+    (a) => (a.type === "finished_reading" || a.type === "read") && new Date(a.timestamp).getTime() >= dayAgo,
+  );
+  const lead = [
+    currentBook && pagesLeft > 0 ? `${pagesLeft} ${pagesLeft === 1 ? "page" : "pages"} from finishing ${currentBook.title}.` : null,
+    friendFinished ? `${firstWord(friendFinished.userName || friendFinished.username)} finished ${friendFinished.bookTitle}.` : null,
+  ].filter(Boolean).join(" ") || "What are you reading?";
+
+  const friendCards = groupActivities(friendActivities).slice(0, 4);
+  const communityCards: FriendActivity[] = community.activity
+    .filter((a) => a.username !== user?.username && a.bookId && a.bookTitle)
+    .slice(0, 4)
+    .map((a) => ({
+      id: a._id,
+      type: a.type,
+      username: a.username || "",
+      userName: a.userName || "",
+      userAvatar: a.userAvatar,
+      action: a.action,
+      bookId: a.bookId as string,
+      bookTitle: a.bookTitle as string,
+      bookSlug: a.bookSlug,
+      bookCover: a.bookCover,
+      rating: a.rating,
+      timestamp: a.timestamp,
+    }));
+
   return (
-    <div className="w-full px-4 md:px-8 pb-16 pt-6">
-      <HeroStrip
-        currentBook={currentBook}
-        username={username}
-        greeting={feed?.greeting}
-        todayPages={todayPages}
-        sessions={sessions}
-        weekBars={weekBars}
-        progressLoading={progressLoading}
-        tbrCount={tbrCount}
-        tbrPick={tbrPick}
-      />
-
-      {/* Two jobs, in this order: something interesting (Daily), then what
-          is happening (people, rails). Without Daily the page is unchanged. */}
-      {daily.length > 0 && (
-        <>
-          <DailySection atoms={daily} serifClass={playfair.className} />
-          <div className="mt-12 flex items-center gap-3">
-            <span className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
-              What&apos;s happening
-            </span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
-        </>
-      )}
-
-      {/* Home answers "what happened while you were away?" in four parts:
-          your reading (hero above), your people, right now, for you. Every
-          other rail lives under Explore. */}
-      <FriendsRail activities={friendActivities} />
-      {friendsLoaded && friendActivities.length < 3 && (
-        <SuggestedReaders enabled={isAuthenticated} serifClass={playfair.className} />
-      )}
-
-      {community.now.length > 0 ? (
-        <RightNow cards={community.now} />
-      ) : (
-        friendsLoaded && friendActivities.length < 3 && (
-          <FriendsRail
-            activities={communityActivities}
-            eyebrow="Around Paperboxd · this week"
-            title="What readers are into."
-          />
-        )
-      )}
-
-      {forYou && (
-        <div className="flex flex-col gap-2 mt-8">
-          <HomeCarousel title={forYou.title} subtitle={forYou.subtitle} books={forYou.books} />
-          {/* Taste twin: their shelf is where the rest of "books they loved
-              that you haven't read" lives. */}
-          {forYou.twin && (
-            <button
-              type="button"
-              onClick={() => { window.location.href = `/u/${forYou.twin!.username}?tab=Bookshelf`; }}
-              className="self-start font-mono text-[10px] tracking-[0.08em] uppercase text-foreground/70 hover:text-foreground underline underline-offset-4"
-            >
-              Steal their TBR →
-            </button>
-          )}
+    <div className="cw-wrap pt-10 pb-24">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h1 className="cw-h1">{greetingFor(hour, firstName)}</h1>
+          <p className="cw-lead">{lead}</p>
         </div>
+        <SurpriseMe />
+      </div>
+
+      <section className="cw-top">
+        {progressLoading ? (
+          <NowSkeleton />
+        ) : currentBook ? (
+          <NowCardView
+            book={currentBook}
+            next={nextBook}
+            username={username}
+            onLogged={(bookId, page) => {
+              setLoggedPages((m) => ({ ...m, [bookId]: page }));
+              lastFetchRef.current = 0;
+              fetchStats();
+            }}
+          />
+        ) : (
+          <NextBookPanel tbrPick={tbrPick} tbrCount={tbrCount} username={username} />
+        )}
+        <div className="flex flex-col gap-4">
+          {daily.length > 0 && <DailyCard atoms={daily} expanded={showDaily} onMore={() => setShowDaily((v) => !v)} />}
+          <StreakCard streak={streak} weekBars={weekBars} todayPages={todayPages} todayBooks={sessions} />
+        </div>
+      </section>
+
+      {showDaily && daily.length > 0 && <DailySection atoms={daily} className="!mt-12" />}
+
+      {friendCards.length > 0 ? (
+        <section className="cw-sec-sm !pb-2">
+          <SectionHead label="Your friends" title="Reading right now" />
+          <div className="cw-friends">{friendCards.map((a) => <FriendCard key={a.id} a={a} />)}</div>
+        </section>
+      ) : community.now.length > 0 ? (
+        <section className="cw-sec-sm !pb-2">
+          <SectionHead label="Right now on Paperboxd" title="What’s happening" />
+          <div className="cw-friends">{community.now.slice(0, 4).map((c, i) => <NowEventCard key={`${c.kind}-${i}`} c={c} className="cw-rise" />)}</div>
+        </section>
+      ) : friendsLoaded && communityCards.length > 0 ? (
+        <section className="cw-sec-sm !pb-2">
+          <SectionHead label="Around Paperboxd · this week" title="What readers are into" />
+          <div className="cw-friends">{communityCards.map((a) => <FriendCard key={a.id} a={a} />)}</div>
+        </section>
+      ) : null}
+
+      {friendsLoaded && friendActivities.length < 3 && (
+        <SuggestedReaders enabled={isAuthenticated} className="cw-sec-sm !pb-2" />
       )}
 
-      <details className="group mt-10">
-        <summary className="cursor-pointer list-none flex items-center gap-3 font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground hover:text-foreground">
-          Explore
-          <div className="h-px flex-1 bg-border" />
-          <span className="group-open:rotate-90 transition-transform">→</span>
-        </summary>
-      <SurpriseMe className="mt-4" serifClass={playfair.className} />
-      <div className="flex flex-col gap-4 mt-6">
-        {feedModules.slice(forYouFromFeed ? 1 : 0).map((m) => (
-          <HomeCarousel
-            key={m.kind}
-            title={m.title}
-            subtitle={m.subtitle}
-            books={m.books.map(mapFeedBook).filter((b): b is BookItem => b !== null)}
-          />
-        ))}
-        {friendBooks.length > 0 && (
-          <HomeCarousel
-            title="Your friends are reading these"
-            subtitle="Read or liked by people you follow."
-            books={friendBooks}
-          />
-        )}
-        {trendingBooks.length >= 4 && (
-          <HomeCarousel
-            title="Trending this week"
-            subtitle="Most shelved across Paperboxd in the last 7 days."
-            books={trendingBooks.filter((b) => !used.has(b.id))}
-          />
-        )}
-        {risingBooks.length >= 4 && (
-          <HomeCarousel
-            title="Rising this week"
-            subtitle="Picking up speed faster than they were last week."
-            books={risingBooks.filter((b) => !used.has(b.id))}
-          />
-        )}
-        {mostTbrBooks.length >= 4 && (
-          <HomeCarousel
-            title="Most added to TBR"
-            subtitle="What readers are planning to get to."
-            books={mostTbrBooks.filter((b) => !used.has(b.id))}
-          />
-        )}
-        {hiddenGemBooks.length >= 4 && (
-          <HomeCarousel
-            title="Hidden gems"
-            subtitle="Loved by the few readers who have found them."
-            books={hiddenGemBooks.filter((b) => !used.has(b.id))}
-          />
-        )}
-        {recBooks.length > 0 && (
-          <HomeCarousel
-            title="Worth your shelf"
-            subtitle="Picked for you from what you've read, rated and followed."
-            books={recBooks}
-          />
-        )}
-        {favBooks.length > 0 && (
-          <HomeCarousel
-            title="Close to your taste"
-            subtitle="Similar to the books you've shelved and loved."
-            books={favBooks}
-          />
-        )}
-        {/* Discover surface: always show if personalized data is thin */}
-        {discoverBooks.length > 0 && (friendBooks.length + recBooks.length + favBooks.length) < 8 && (
-          <HomeCarousel
-            title="Discover"
-            subtitle="New arrivals and reader favourites."
-            books={discoverBooks.filter((b) => !used.has(b.id || b._id || ""))}
-          />
-        )}
-      </div>
-      </details>
+      {forYou && forYou.books.length > 0 && (
+        <BookCarousel
+          className="cw-sec-sm !pb-0"
+          title="Picked for you"
+          subtitle={forYou.label}
+          reasonAsCaption
+          books={forYou.books.map((b) => ({ id: b.id, title: b.title, author: b.authors[0] ?? "", cover: b.cover, reason: b.label, reasonType: b.reasonType }))}
+          actions={
+            <span className="flex flex-wrap items-center gap-4">
+              {/* Taste twin: their shelf is where the rest of "books they loved
+                  that you haven't read" lives. */}
+              {forYou.twin && (
+                <Link href={`/u/${forYou.twin.username}?tab=Bookshelf`} className="cw-link">Steal their TBR</Link>
+              )}
+              <Link href="/recommendations" className="cw-link">Why these? <ArrowRight className="h-[15px] w-[15px]" aria-hidden /></Link>
+            </span>
+          }
+        />
+      )}
+
+      {trending.length >= 4 && (
+        <BookCarousel
+          className="cw-sec-sm !pb-0"
+          title="Trending this week"
+          subtitle="Most shelved in the last 7 days"
+          impressions={false}
+          books={trending}
+          actions={<Link href="/feed?shelf=trending" className="cw-link">Explore <ArrowRight className="h-[15px] w-[15px]" aria-hidden /></Link>}
+        />
+      )}
+
+      <section className="cw-sec-sm">
+        <div className="cw-panel flex flex-wrap items-center gap-4 px-6 py-[22px]">
+          <div className="flex min-w-[220px] flex-1 flex-col">
+            <b className="cw-h3">More shelves live in Explore</b>
+            <span className="text-sm text-muted-foreground">Home keeps two. The other {moved.length} moved so this page stays calm.</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {moved.map((s) => (
+              <Link key={s.key} href={`/feed?shelf=${encodeURIComponent(s.key)}`} className="cw-chip">{s.label}</Link>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -8,17 +8,8 @@ import { Label } from "@/components/ui/primitives/label";
 import { Button } from "@/components/ui/primitives/button";
 
 /**
- * Shared visual language for the web "front door" — auth and onboarding.
- * Deliberately not the app's regular `.dark` theme: a punchier, near-black
- * editorial canvas (matches OnboardingFlow's #0a0a0a) that reads as one
- * continuous corridor from sign-in through the aha moment, distinct from the
- * charcoal dark mode used elsewhere (home, profile, book pages).
- *
- * Headlines use a native Georgia/serif fallback via inline style rather than
- * next/font's Playfair_Display — that combination (this file's multi-weight
- * request under Turbopack) was rendering the h1 with no visible glyphs while
- * sibling text next to it rendered fine, so the dependency was dropped here
- * rather than chased further.
+ * Shared pieces for the web "front door" (auth pages), in Cover Wall: ink on
+ * paper, Geist, the app's own light/dark tokens (canvas project/Auth.dc.html).
  */
 
 export const authFieldStagger = {
@@ -46,14 +37,9 @@ export function AuthHeadline({
   subtitle?: React.ReactNode;
 }) {
   return (
-    <motion.div variants={authFieldItem} className="mb-8">
-      <h1
-        className="text-3xl font-bold text-white mb-2 leading-tight"
-        style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
-      >
-        {title}
-      </h1>
-      {subtitle ? <p className="text-sm text-white/50">{subtitle}</p> : null}
+    <motion.div variants={authFieldItem} className="mb-6">
+      <h1 className="cw-h2 mb-1.5">{title}</h1>
+      {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
     </motion.div>
   );
 }
@@ -74,7 +60,7 @@ export function AuthFieldShell({
   return (
     <motion.div variants={authFieldItem} className="space-y-2">
       <div className="flex items-center justify-between">
-        <Label htmlFor={htmlFor} className="text-white/70 text-xs uppercase tracking-wider">
+        <Label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
           {label}
         </Label>
         {action}
@@ -89,7 +75,7 @@ export function AuthFieldShell({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 4 }}
               transition={{ duration: 0.15 }}
-              className="text-rose-400"
+              className="text-destructive"
             >
               {error}
             </motion.p>
@@ -101,16 +87,19 @@ export function AuthFieldShell({
 }
 
 export const authInputClass = cn(
-  "h-11 bg-white/5 border-white/10 text-white placeholder:text-white/20",
-  "focus-visible:border-white/40 focus-visible:ring-0 focus-visible:ring-offset-0",
-  "transition-colors duration-200",
+  "h-12 rounded-[14px] border-0 bg-card px-4 text-[15px] text-foreground placeholder:text-muted-foreground",
+  "shadow-[inset_0_0_0_1px_var(--input)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--foreground)]",
+  "focus-visible:ring-0 focus-visible:ring-offset-0 transition-shadow duration-200",
 );
+
+/** Add to an auth input whose value failed validation. */
+export const authInvalidClass = "shadow-[inset_0_0_0_1.5px_var(--destructive)]";
 
 export function AuthInput(props: React.ComponentProps<typeof Input> & { invalid?: boolean }) {
   const { className, invalid, ...rest } = props;
   return (
     <Input
-      className={cn(authInputClass, invalid && "border-rose-500/50", className)}
+      className={cn(authInputClass, invalid && authInvalidClass, className)}
       {...rest}
     />
   );
@@ -128,12 +117,7 @@ export function AuthPrimaryButton({
       whileTap={{ scale: props.disabled ? 1 : 0.98 }}
     >
       <Button
-        className={cn(
-          "w-full h-11 rounded-full font-medium text-sm transition-colors",
-          "bg-white text-black hover:bg-white/90",
-          "disabled:bg-white/10 disabled:text-white/30",
-          className,
-        )}
+        className={cn("cw-btn cw-btn-ink cw-btn-lg w-full disabled:opacity-40", className)}
         {...props}
       >
         {children}
@@ -147,7 +131,7 @@ export function AuthGhostButton({ className, ...props }: React.ComponentProps<ty
     <motion.div variants={authFieldItem} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}>
       <Button
         variant="ghost"
-        className={cn("w-full h-11 rounded-full text-white/60 hover:text-white hover:bg-white/5 text-sm font-medium", className)}
+        className={cn("cw-btn cw-btn-lg w-full text-muted-foreground hover:bg-transparent hover:text-foreground", className)}
         {...props}
       />
     </motion.div>
@@ -157,9 +141,9 @@ export function AuthGhostButton({ className, ...props }: React.ComponentProps<ty
 export function AuthDivider({ text = "or" }: { text?: string }) {
   return (
     <motion.div variants={authFieldItem} className="flex items-center gap-3 py-1">
-      <div className="h-px flex-1 bg-white/10" />
-      <span className="text-[11px] uppercase tracking-widest text-white/30">{text}</span>
-      <div className="h-px flex-1 bg-white/10" />
+      <div className="h-px flex-1 bg-border" />
+      <span className="text-[13px] text-muted-foreground">{text}</span>
+      <div className="h-px flex-1 bg-border" />
     </motion.div>
   );
 }
@@ -177,13 +161,9 @@ export function AuthGoogleButton({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className={cn(
-          "flex w-full items-center justify-center gap-2.5 rounded-full h-11 text-sm font-medium",
-          "bg-white/5 border border-white/10 text-white hover:bg-white/10 transition-colors",
-          "disabled:opacity-40",
-        )}
+        className="cw-btn cw-btn-line cw-btn-lg w-full disabled:opacity-40"
       >
-        <svg className="h-4 w-4" viewBox="0 0 24 24">
+        <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden>
           <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
           <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
           <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
@@ -197,7 +177,7 @@ export function AuthGoogleButton({
 
 export function AuthFootnote({ children }: { children: React.ReactNode }) {
   return (
-    <motion.p variants={authFieldItem} className="text-center text-sm text-white/40">
+    <motion.p variants={authFieldItem} className="text-center text-sm text-muted-foreground">
       {children}
     </motion.p>
   );
@@ -285,11 +265,9 @@ export function OtpBoxInput({
           <div
             key={i}
             className={cn(
-              "flex h-14 w-11 items-center justify-center rounded-lg text-xl font-semibold text-white",
-              "bg-white/5 border transition-colors duration-150",
-              isActive ? "border-white/70" : "border-white/10",
+              "cw-num flex h-14 w-12 items-center justify-center rounded-[14px] bg-card text-[22px] font-medium text-foreground transition-shadow duration-150",
+              isActive ? "shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "shadow-[inset_0_0_0_1px_var(--input)]",
             )}
-            style={isActive ? { boxShadow: "0 0 0 3px rgba(255,255,255,0.08)" } : undefined}
           >
             <AnimatePresence mode="wait" initial={false}>
               {digit ? (

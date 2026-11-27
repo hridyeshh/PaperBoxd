@@ -25,34 +25,20 @@ export function EmptyState({
 }) {
   const action = actionLabel ? (
     actionHref ? (
-      <Link
-        href={actionHref}
-        className="mt-5 inline-flex items-center rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition-opacity hover:opacity-85"
-      >
+      <Link href={actionHref} className="cw-btn cw-btn-ink mt-5">
         {actionLabel}
       </Link>
     ) : (
-      <button
-        type="button"
-        onClick={onAction}
-        className="mt-5 inline-flex items-center rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition-opacity hover:opacity-85"
-      >
+      <button type="button" onClick={onAction} className="cw-btn cw-btn-ink mt-5">
         {actionLabel}
       </button>
     )
   ) : null;
 
   return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center",
-        className,
-      )}
-    >
-      <p className="text-lg font-semibold text-foreground">{title}</p>
-      {description && (
-        <p className="mt-2 max-w-sm text-sm text-muted-foreground">{description}</p>
-      )}
+    <div className={cn("cw-panel flex flex-col items-center justify-center px-6 py-14 text-center", className)}>
+      <p className="cw-h3">{title}</p>
+      {description && <p className="mt-2 max-w-sm text-[14px] text-muted-foreground">{description}</p>}
       {action}
     </div>
   );

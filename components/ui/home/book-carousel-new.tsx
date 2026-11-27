@@ -1,22 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { motion, useAnimation } from "framer-motion";
-import { Playfair_Display } from "next/font/google";
-
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "700"],
-  style: ["normal", "italic"],
-});
-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
-import Image from "next/image";
+import { ArrowRight, ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { Cover } from "@/components/ui/shared/cover";
 import { useRecImpression, trackRecClick } from "@/hooks/use-rec-impression";
 import { RecFeedback } from "@/components/ui/book/rec-feedback";
-import { Button } from "@/components/ui/primitives/button";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +24,10 @@ export interface BookCarouselBook {
   /** Server-authored "why this book" line, when the source provides one. */
   reason?: string;
   reasonType?: string;
+  /** Position on a ranked shelf (Trending); draws the rank badge. */
+  rank?: number;
+  /** Overrides `/b/{id}` (community books open by slug). */
+  href?: string;
 }
 
 // Props for the main BookCarousel component
@@ -42,14 +36,20 @@ export interface BookCarouselProps {
   subtitle: string;
   books: BookCarouselBook[];
   className?: string;
+  /** Replaces the "View all" control (home: "Why these?", "Explore"). */
+  actions?: React.ReactNode;
+  /** Caption is title + reason (author when there is none), as on home's Picked for you. */
+  reasonAsCaption?: boolean;
+  /** Off for shelves that aren't recommendations, so they stay out of the rec funnel. */
+  impressions?: boolean;
 }
 
 // Sub-component for individual book cards in the carousel
-const BookCard = ({ book }: { book: BookCarouselBook }) => {
+const BookCard = ({ book, reasonAsCaption, impressions = true }: { book: BookCarouselBook; reasonAsCaption?: boolean; impressions?: boolean }) => {
   const router = useRouter();
   // Impressions are what the discovery funnel divides by, so they are counted
   // on visibility rather than on render — see useRecImpression.
-  const impressionRef = useRecImpression(book.id, book.reasonType);
+  const impressionRef = useRecImpression(book.id, book.reasonType, impressions);
 
   // Feedback opens in place rather than in a popover: a rail card is 140px
   // wide and anything floating over it lands half off-screen on a phone.
@@ -63,7 +63,7 @@ const BookCard = ({ book }: { book: BookCarouselBook }) => {
 
   if (showFeedback) {
     return (
-      <div className="w-[140px] flex-shrink-0 rounded-lg border bg-card p-3">
+      <div className="w-[112px] flex-shrink-0 rounded-xl bg-card p-3 shadow-[0_0_0_1px_var(--border)] md:w-[150px]">
         <p className="mb-2 text-[11px] font-medium leading-tight line-clamp-2">{book.title}</p>
         <RecFeedback
           bookId={book.id}
@@ -80,21 +80,19 @@ const BookCard = ({ book }: { book: BookCarouselBook }) => {
   }
 
   return (
-    <motion.div
+    <div
       ref={impressionRef}
-      className="group relative w-[140px] flex-shrink-0 cursor-pointer"
-      whileHover={{ y: -5 }}
-      transition={{ type: "spring", stiffness: 300 }}
+      className="group pb-cover-lift relative w-[112px] flex-shrink-0 cursor-pointer snap-start md:w-[150px]"
       onClick={() => {
         try {
-          trackRecClick(book.id, book.reasonType);
-          router.push(`/b/${book.id}`);
+          if (impressions) trackRecClick(book.id, book.reasonType);
+          router.push(book.href ?? `/b/${book.id}`);
         } catch (error) {
           console.error("Navigation error:", error);
         }
       }}
     >
-      <button
+      {impressions && <button
         type="button"
         aria-label={`Give feedback on ${book.title}`}
         onClick={(e) => {
@@ -104,34 +102,20 @@ const BookCard = ({ book }: { book: BookCarouselBook }) => {
         className="absolute right-1.5 top-1.5 z-10 rounded-full bg-background/85 p-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
       >
         <MoreHorizontal className="h-3.5 w-3.5" />
-      </button>
-      <div className="overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm">
-        <div className="relative aspect-[2/3] overflow-hidden">
-          {book.cover ? (
-            <Image
-              src={book.cover}
-              alt={`${book.title} cover`}
-              fill
-              className="object-cover transition-transform duration-300 group-hover:scale-105"
-              sizes="140px"
-              quality={100}
-              unoptimized
-            />
-          ) : (
-            <div className="h-full w-full bg-muted" />
-          )}
-        </div>
-        <div className="p-3">
-          <h3 className="text-sm font-semibold leading-tight line-clamp-2">{book.title}</h3>
-          <p className="mt-1 text-xs text-muted-foreground truncate">{book.author}</p>
-          {book.reason && (
-            <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground/80 line-clamp-2">
-              {book.reason}
-            </p>
-          )}
-        </div>
+      </button>}
+      {book.rank && <span className="cw-rank" aria-label={`Number ${book.rank}`}>{book.rank}</span>}
+      {/* Covers sit on the page, no card around them. */}
+      <Cover src={book.cover} title={book.title} author={book.author} sizes="150px" />
+      <div className="cw-cap">
+        <b>{book.title}</b>
+        <span title={reasonAsCaption ? book.reason : undefined}>{reasonAsCaption ? book.reason || book.author : book.author}</span>
+        {!reasonAsCaption && book.reason && (
+          <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground line-clamp-2">
+            {book.reason}
+          </p>
+        )}
       </div>
-    </motion.div>
+    </div>
   );
 };
 
@@ -153,7 +137,7 @@ const ViewAllBooksDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col w-[95vw] sm:w-full">
         <DialogHeader>
-          <DialogTitle className="text-xl font-bold">{title}</DialogTitle>
+          <DialogTitle className="cw-h3">{title}</DialogTitle>
           <DialogDescription className="text-sm">
             Browse all {books.length} books
           </DialogDescription>
@@ -163,7 +147,7 @@ const ViewAllBooksDialog = ({
             {books.map((book) => (
               <div
                 key={book.id}
-                className="group flex flex-col gap-2 cursor-pointer"
+                className="group pb-cover-lift flex flex-col gap-2 cursor-pointer"
                 onClick={() => {
                   try {
                   router.push(`/b/${book.id}`);
@@ -173,19 +157,12 @@ const ViewAllBooksDialog = ({
                   }
                 }}
               >
-                <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-muted shadow-sm">
-                  {book.cover && (
-                    <Image
-                      src={book.cover}
-                      alt={`${book.title} cover`}
-                      fill
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw"
-                      quality={100}
-                      unoptimized
-                    />
-                  )}
-                </div>
+                <Cover
+                  src={book.cover}
+                  title={book.title}
+                  author={book.author}
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw"
+                />
                 <div>
                   <h3 className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
                   <p className="text-xs text-muted-foreground truncate mt-0.5">{book.author}</p>
@@ -199,32 +176,20 @@ const ViewAllBooksDialog = ({
   );
 };
 
-// Main BookCarousel component
+// Main BookCarousel component: a Cover Wall shelf (label + heading, covers
+// on the page, scroll-snap). `subtitle` is the small label above the title.
 export const BookCarousel = React.forwardRef<HTMLDivElement, BookCarouselProps>(
-  ({ title, subtitle, books, className }, ref) => {
+  ({ title, subtitle, books, className, actions, reasonAsCaption, impressions }, ref) => {
     const carouselRef = React.useRef<HTMLDivElement>(null);
-    const controls = useAnimation();
     const [isAtStart, setIsAtStart] = React.useState(true);
     const [isAtEnd, setIsAtEnd] = React.useState(false);
     const [viewAllOpen, setViewAllOpen] = React.useState(false);
 
-    // Function to scroll the carousel
     const scroll = (direction: "left" | "right") => {
-      if (carouselRef.current) {
-        const scrollAmount = carouselRef.current.clientWidth * 0.8;
-        const newScrollLeft =
-          carouselRef.current.scrollLeft + (direction === "right" ? scrollAmount : -scrollAmount);
-
-        controls.start({
-          x: -newScrollLeft,
-          transition: { type: "spring", stiffness: 300, damping: 30 },
-        });
-
-        carouselRef.current.scrollTo({ left: newScrollLeft, behavior: "smooth" });
-      }
+      const el = carouselRef.current;
+      if (el) el.scrollBy({ left: el.clientWidth * 0.8 * (direction === "right" ? 1 : -1), behavior: "smooth" });
     };
 
-    // Check scroll position to enable/disable navigation buttons
     const checkScrollPosition = React.useCallback(() => {
       if (carouselRef.current) {
         const { scrollLeft, scrollWidth, clientWidth } = carouselRef.current;
@@ -234,17 +199,11 @@ export const BookCarousel = React.forwardRef<HTMLDivElement, BookCarouselProps>(
     }, []);
 
     React.useEffect(() => {
-      const currentCarousel = carouselRef.current;
-      if (currentCarousel) {
-        currentCarousel.addEventListener("scroll", checkScrollPosition);
-        checkScrollPosition(); // Initial check
-      }
-
-      return () => {
-        if (currentCarousel) {
-          currentCarousel.removeEventListener("scroll", checkScrollPosition);
-        }
-      };
+      const el = carouselRef.current;
+      if (!el) return;
+      el.addEventListener("scroll", checkScrollPosition, { passive: true });
+      checkScrollPosition();
+      return () => el.removeEventListener("scroll", checkScrollPosition);
     }, [checkScrollPosition, books]);
 
     if (books.length === 0) {
@@ -253,66 +212,38 @@ export const BookCarousel = React.forwardRef<HTMLDivElement, BookCarouselProps>(
 
     return (
       <>
-        <div
-          ref={ref}
-          className={cn("w-full rounded-2xl border bg-card p-3 shadow-sm md:p-4", className)}
-        >
-          <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
-            {/* Left: Title Section */}
-            <div className="flex flex-col items-center text-center lg:col-span-3 lg:items-start lg:text-left">
-              <h2 className={cn("mt-2 text-lg font-bold tracking-tight text-foreground", playfair.className)}>{title}</h2>
-              <p className={cn("mt-1 text-xs text-muted-foreground", playfair.className)} style={{ fontStyle: "italic" }}>{subtitle}</p>
-              <Button 
-                variant="outline" 
-                className="mt-6 w-full max-w-xs lg:w-auto" 
-                onClick={() => setViewAllOpen(true)}
-              >
-                View all books
-              </Button>
+        <section ref={ref} className={cn("w-full", className)}>
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
+            <div className="flex min-w-0 flex-col gap-1">
+              {subtitle && <p className="cw-label">{subtitle}</p>}
+              <h2 className="cw-h2">{title}</h2>
             </div>
-
-            {/* Right: Carousel Section */}
-            <div className="relative lg:col-span-9">
-              <div ref={carouselRef} className="overflow-x-auto scrollbar-hide">
-                <motion.div
-                  className="flex gap-4 px-1 py-2"
-                  animate={controls}
-                >
-                  {books.map((book) => (
-                    <BookCard key={book.id} book={book} />
-                  ))}
-                </motion.div>
-              </div>
-
-              {/* Navigation Buttons */}
-              {!isAtStart && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full h-9 w-9 shadow-md z-10 hidden md:flex"
-                  onClick={() => scroll("left")}
-                  aria-label="Scroll left"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </Button>
+            <div className="flex items-center gap-2">
+              {actions ?? (
+                <button type="button" className="cw-link" onClick={() => setViewAllOpen(true)}>
+                  View all <ArrowRight className="h-[15px] w-[15px]" aria-hidden />
+                </button>
               )}
-
-              {!isAtEnd && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 rounded-full h-9 w-9 shadow-md z-10 hidden md:flex"
-                  onClick={() => scroll("right")}
-                  aria-label="Scroll right"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </Button>
-              )}
+              <span className="hidden gap-1.5 pl-2 md:flex">
+                <button type="button" onClick={() => scroll("left")} disabled={isAtStart} aria-label="Scroll left" className="cw-btn cw-btn-line cw-btn-icon !h-9 !w-9 disabled:opacity-30">
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => scroll("right")} disabled={isAtEnd} aria-label="Scroll right" className="cw-btn cw-btn-line cw-btn-icon !h-9 !w-9 disabled:opacity-30">
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </span>
             </div>
           </div>
-        </div>
 
-        {/* View All Books Dialog */}
+          <div ref={carouselRef} className="scrollbar-hide -mx-0.5 snap-x snap-proximity overflow-x-auto">
+            <div className={cn("flex gap-3.5 px-0.5 pb-[18px] md:gap-6", books.some((b) => b.rank) ? "pt-4 pl-2" : "pt-2.5")}>
+              {books.map((book) => (
+                <BookCard key={book.id} book={book} reasonAsCaption={reasonAsCaption} impressions={impressions} />
+              ))}
+            </div>
+          </div>
+        </section>
+
         <ViewAllBooksDialog
           open={viewAllOpen}
           onOpenChange={setViewAllOpen}

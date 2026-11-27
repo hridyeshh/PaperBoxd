@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import * as React from "react";
-import { Check, ChevronDown, LinkIcon, MailIcon, UploadCloud, UserIcon, X, Loader2 } from "lucide-react";
+import { Check, ChevronDown, LinkIcon, MailIcon, UploadCloud, UserIcon, X } from "lucide-react";
 import type { Selection } from "react-aria-components";
 import { format as formatDate } from "date-fns";
 
@@ -12,10 +12,12 @@ import { Dropdown } from "@/components/ui/primitives/dropdown";
 import { GridList, GridListItem } from "@/components/ui/forms/grid-list";
 import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
+import { Switch } from "@/components/ui/primitives/switch";
 import { Textarea } from "@/components/ui/primitives/textarea";
 import { AvatarEditor } from "@/components/ui/features/avatar-editor";
 import { cn, DEFAULT_AVATAR } from "@/lib/utils";
 import { toast } from "sonner";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 export type EditableProfile = {
   username: string;
@@ -394,7 +396,7 @@ export function EditProfileForm({
             <Image src={localProfile.avatar || DEFAULT_AVATAR} alt={localProfile.name} fill className="object-cover" sizes="96px" />
             {isUploadingAvatar && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                <Loader2 className="h-5 w-5 animate-spin text-white" />
+                <Spinner className="h-5 w-5 text-white" />
               </div>
             )}
           </div>
@@ -409,7 +411,7 @@ export function EditProfileForm({
             disabled={isUploadingAvatar}
           >
             {isUploadingAvatar ? (
-              <><Loader2 className="mr-1.5 h-3 w-3 animate-spin" />Uploading</>
+              <><Spinner className="mr-1.5 h-3 w-3" />Uploading</>
             ) : (
               <><UploadCloud className="mr-1.5 h-3 w-3" />Change photo</>
             )}
@@ -456,7 +458,7 @@ export function EditProfileForm({
             {localProfile.username !== originalUsername.current && (
               <div className="absolute right-3 top-1/2 -translate-y-1/2">
                 {usernameAvailability.checking ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                  <Spinner className="w-4 h-4 text-muted-foreground" />
                 ) : usernameAvailability.available === true ? (
                   <Check className="w-4 h-4 text-green-500" />
                 ) : usernameAvailability.available === false ? (
@@ -508,26 +510,14 @@ export function EditProfileForm({
                   : "Only followers you approve can see your shelves, diary and lists. Your name and avatar stay visible so people can ask."}
               </p>
             </div>
-            <button
+            <Switch
               id="isPublic"
-              type="button"
-              role="switch"
-              aria-checked={!localProfile.isPublic}
               aria-label="Private account"
+              checked={!localProfile.isPublic}
               disabled={savingVisibility}
-              onClick={() => handleVisibilityChange(!localProfile.isPublic)}
-              className={cn(
-                "relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50",
-                localProfile.isPublic ? "bg-muted" : "bg-foreground",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 h-5 w-5 rounded-full bg-background shadow transition-transform",
-                  localProfile.isPublic ? "translate-x-0.5" : "translate-x-[22px]",
-                )}
-              />
-            </button>
+              onCheckedChange={(isPrivate) => handleVisibilityChange(!isPrivate)}
+              className="mt-1 data-[state=checked]:bg-foreground data-[state=unchecked]:bg-muted"
+            />
           </div>
         </div>
       </div>

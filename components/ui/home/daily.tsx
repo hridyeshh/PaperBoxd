@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Check, Share2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Cover as BookCover } from "@/components/ui/shared/cover";
 import { track } from "@/lib/analytics";
 import { thoughtPlainText } from "@/lib/thoughts";
 import { trackRecClick } from "@/hooks/use-rec-impression";
@@ -65,7 +65,7 @@ function useOpened() {
 
 function Eyebrow({ index, label, className }: { index: number; label: string; className?: string }) {
   return (
-    <div className={cn("font-mono text-[10px] tracking-[0.22em] uppercase", className)}>
+    <div className={cn("cw-label", className)}>
       {String(index + 1).padStart(2, "0")} · {label}
     </div>
   );
@@ -90,19 +90,9 @@ function Meta({ atom, done, className }: { atom: DailyAtom; done: boolean; class
 
 function Cover({ src, title, width }: { src: string; title: string; width: number }) {
   return (
-    <div
-      className="relative shrink-0 overflow-hidden rounded-md bg-muted shadow-sm"
-      style={{ width, aspectRatio: "2/3" }}
-    >
-      {src ? (
-        <Image src={src} alt="" fill className="object-cover" sizes={`${width}px`} unoptimized />
-      ) : (
-        <div
-          className="absolute inset-0"
-          style={{ background: `hsl(${(title.charCodeAt(0) * 7) % 360},35%,45%)` }}
-        />
-      )}
-    </div>
+    <span className="shrink-0" style={{ width }}>
+      <BookCover src={src} title={title} alt="" sizes={`${width}px`} />
+    </span>
   );
 }
 
@@ -113,33 +103,31 @@ type CardProps = {
   index: number;
   done: boolean;
   onOpen: () => void;
-  serifClass?: string;
 };
 
 /** 01 — the cover story. Inverted so it reads as the page's lead, not a widget. */
-function ThinkCard({ atom, index, done, onOpen, serifClass }: CardProps) {
+function ThinkCard({ atom, index, done, onOpen }: CardProps) {
   return (
     <Link
       href={atomHref(atom)}
       onClick={onOpen}
-      className="group flex min-h-[260px] flex-col rounded-2xl bg-foreground p-6 text-background transition-opacity hover:opacity-95 sm:p-8"
+      className="group flex min-h-[260px] flex-col rounded-[22px] bg-foreground p-6 text-background transition-opacity hover:opacity-95 sm:p-8"
     >
-      <Eyebrow index={index} label={atom.eyebrow} className="text-background/60" />
+      <Eyebrow index={index} label={atom.eyebrow} className="!text-background/60" />
       <h3
         className={cn(
-          serifClass,
-          "mt-4 text-[28px] font-semibold leading-[1.08] tracking-tight text-balance sm:text-[38px]",
+          "mt-4 text-[28px] font-semibold leading-[1.08] tracking-[-0.03em] text-balance sm:text-[36px]",
         )}
       >
         {atom.title}
       </h3>
       {atom.dek && (
-        <p className={cn(serifClass, "mt-3 max-w-xl text-base italic text-background/70 sm:text-lg")}>{atom.dek}</p>
+        <p className={cn("mt-3 max-w-xl text-base text-background/70 sm:text-lg")}>{atom.dek}</p>
       )}
       <div className="mt-auto pt-6">
         {atom.books.length > 0 && (
           <p className="text-[13px] text-background/70">
-            From <em className={cn(serifClass, "text-background")}>{fromLine(atom.books)}</em>
+            From <em className={cn("text-background")}>{fromLine(atom.books)}</em>
           </p>
         )}
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-background/15 pt-3">
@@ -153,7 +141,7 @@ function ThinkCard({ atom, index, done, onOpen, serifClass }: CardProps) {
   );
 }
 
-function PickCard({ atom, index, done, onOpen, serifClass }: CardProps) {
+function PickCard({ atom, index, done, onOpen }: CardProps) {
   const b = atom.pick!;
   return (
     <Link
@@ -162,18 +150,18 @@ function PickCard({ atom, index, done, onOpen, serifClass }: CardProps) {
         trackRecClick(b.id, b.reasonType);
         onOpen();
       }}
-      className="group flex flex-col rounded-2xl border border-border bg-muted/25 p-5 transition-shadow hover:shadow-md"
+      className="group flex flex-col cw-card rounded-[22px] p-5 transition-shadow hover:shadow-[0_0_0_1px_var(--input)]"
     >
-      <Eyebrow index={index} label={atom.eyebrow} className="text-muted-foreground" />
+      <Eyebrow index={index} label={atom.eyebrow} />
       <div className="mt-4 flex flex-1 gap-4">
         <Cover src={b.cover_url} title={b.title} width={84} />
         <div className="min-w-0 flex flex-col">
-          <h3 className={cn(serifClass, "text-xl font-semibold leading-tight text-foreground line-clamp-3")}>
+          <h3 className={cn("text-xl font-semibold leading-tight text-foreground line-clamp-3")}>
             {b.title}
           </h3>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{b.authors?.[0]}</p>
           {b.reason && <p className="mt-3 text-[13px] leading-snug text-foreground/80 line-clamp-3">{b.reason}</p>}
-          {b.confidence && <p className="mt-1 text-[11px] italic text-muted-foreground">{b.confidence}</p>}
+          {b.confidence && <p className="mt-1 text-[11px] text-muted-foreground">{b.confidence}</p>}
         </div>
       </div>
       <Meta atom={atom} done={done} className="mt-4 border-t border-border pt-3 text-muted-foreground" />
@@ -181,17 +169,16 @@ function PickCard({ atom, index, done, onOpen, serifClass }: CardProps) {
   );
 }
 
-function ThoughtCard({ atom, index, done, onOpen, serifClass }: CardProps) {
+function ThoughtCard({ atom, index, done, onOpen }: CardProps) {
   const t = atom.thought!;
   const text = thoughtPlainText(t.content);
   return (
-    <article className="flex flex-col rounded-2xl border border-border bg-background p-5">
-      <Eyebrow index={index} label={atom.eyebrow} className="text-muted-foreground" />
+    <article className="flex flex-col cw-card rounded-[22px] p-5">
+      <Eyebrow index={index} label={atom.eyebrow} />
       <Link href={atomHref(atom)} onClick={onOpen} className="group mt-4 flex-1">
         <blockquote
           className={cn(
-            serifClass,
-            "text-[17px] italic leading-snug text-foreground line-clamp-6 group-hover:text-foreground/80",
+            "text-[17px] font-medium leading-snug tracking-[-0.01em] text-foreground line-clamp-6 group-hover:text-foreground/80",
           )}
         >
           “{text}”
@@ -205,7 +192,7 @@ function ThoughtCard({ atom, index, done, onOpen, serifClass }: CardProps) {
           href={`/b/${encodeURIComponent(t.book.slug || t.book.id)}`}
           className="mt-2 text-xs text-muted-foreground hover:text-foreground"
         >
-          on <em className={cn(serifClass, "text-foreground")}>{t.book.title}</em>
+          on <em className={cn("text-foreground")}>{t.book.title}</em>
         </Link>
       )}
       <Meta atom={atom} done={done} className="mt-4 border-t border-border pt-3 text-muted-foreground" />
@@ -213,16 +200,16 @@ function ThoughtCard({ atom, index, done, onOpen, serifClass }: CardProps) {
   );
 }
 
-function RabbitHoleCard({ atom, index, done, onOpen, serifClass }: CardProps) {
+function RabbitHoleCard({ atom, index, done, onOpen }: CardProps) {
   const path = atom.books.slice(0, 4);
   return (
     <Link
       href={atomHref(atom)}
       onClick={onOpen}
-      className="group flex flex-col rounded-2xl border border-border bg-muted/25 p-5 transition-shadow hover:shadow-md"
+      className="group flex flex-col cw-card rounded-[22px] p-5 transition-shadow hover:shadow-[0_0_0_1px_var(--input)]"
     >
-      <Eyebrow index={index} label={atom.eyebrow} className="text-muted-foreground" />
-      <h3 className={cn(serifClass, "mt-4 text-xl font-semibold leading-tight text-foreground")}>{atom.title}</h3>
+      <Eyebrow index={index} label={atom.eyebrow} />
+      <h3 className={cn("mt-4 text-xl font-semibold leading-tight text-foreground")}>{atom.title}</h3>
       {atom.dek && <p className="mt-1.5 text-[13px] leading-snug text-muted-foreground">{atom.dek}</p>}
       <ol className="mt-4 flex flex-1 items-end gap-2" aria-label="The path">
         {path.map((b, i) => (
@@ -243,18 +230,17 @@ function RabbitHoleCard({ atom, index, done, onOpen, serifClass }: CardProps) {
   );
 }
 
-function PassageCard({ atom, index, done, onOpen, serifClass }: CardProps) {
+function PassageCard({ atom, index, done, onOpen }: CardProps) {
   return (
     <Link
       href={atomHref(atom)}
       onClick={onOpen}
-      className="group flex flex-col rounded-2xl border border-border bg-background p-5 transition-shadow hover:shadow-md"
+      className="group flex flex-col cw-card rounded-[22px] p-5 transition-shadow hover:shadow-[0_0_0_1px_var(--input)]"
     >
-      <Eyebrow index={index} label={atom.eyebrow} className="text-muted-foreground" />
+      <Eyebrow index={index} label={atom.eyebrow} />
       <blockquote
         className={cn(
-          serifClass,
-          "mt-4 border-l-2 border-foreground/70 pl-3 text-[22px] italic leading-tight text-foreground",
+          "mt-4 border-l-2 border-foreground/70 pl-3 text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground",
         )}
       >
         “{atom.title}”
@@ -262,7 +248,7 @@ function PassageCard({ atom, index, done, onOpen, serifClass }: CardProps) {
       {atom.dek && <p className="mt-3 text-[13px] leading-snug text-muted-foreground">{atom.dek}</p>}
       {atom.books[0] && (
         <p className="mt-auto pt-3 text-xs text-muted-foreground">
-          From <em className={cn(serifClass, "text-foreground")}>{atom.books[0].title}</em>
+          From <em className={cn("text-foreground")}>{atom.books[0].title}</em>
         </p>
       )}
       <Meta atom={atom} done={done} className="mt-4 border-t border-border pt-3 text-muted-foreground" />
@@ -281,7 +267,7 @@ const CARDS: Record<DailyAtom["kind"], (p: CardProps) => React.ReactElement | nu
 
 // ── Section ───────────────────────────────────────────────────────────────────
 
-export function DailySection({ atoms, serifClass, className }: { atoms: DailyAtom[]; serifClass?: string; className?: string }) {
+export function DailySection({ atoms, className }: { atoms: DailyAtom[]; className?: string }) {
   const { opened, markOpened } = useOpened();
   // After mount: the server's locale and clock would not match the reader's.
   const [today, setToday] = React.useState("");
@@ -303,7 +289,6 @@ export function DailySection({ atoms, serifClass, className }: { atoms: DailyAto
         atom={atom}
         index={index}
         done={opened.has(key)}
-        serifClass={serifClass}
         onOpen={() => {
           markOpened(key);
           track("daily_opened", { kind: atom.kind, slug: atom.slug ?? null, position: index + 1 });
@@ -320,10 +305,10 @@ export function DailySection({ atoms, serifClass, className }: { atoms: DailyAto
     <section className={cn("mt-8", className)} aria-labelledby="daily-heading">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
+          <div className="cw-label">
             Paperboxd Daily{today && ` · ${today}`}
           </div>
-          <h2 id="daily-heading" className={cn(serifClass, "mt-0.5 text-[26px] font-semibold text-foreground")}>
+          <h2 id="daily-heading" className="cw-h2 mt-1">
             Something worth thinking about.
           </h2>
         </div>
@@ -348,10 +333,62 @@ export function DailySection({ atoms, serifClass, className }: { atoms: DailyAto
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{atoms.map(card)}</div>
       )}
 
-      <p className={cn(serifClass, "mt-6 text-center text-[15px] italic text-muted-foreground")}>
+      <p className="mt-6 text-center text-sm text-muted-foreground">
         {allDone ? "You’ve read today’s Daily. There’s a new one tomorrow." : "That’s all for today."}
       </p>
     </section>
+  );
+}
+
+// ── Home card ─────────────────────────────────────────────────────────────────
+
+/**
+ * The home entry point (canvas Home.dc.html `.daily`): today's lead piece on
+ * the one colour block the Cover Wall home allows. The rest of today's pieces
+ * open below it via `onMore` until Daily gets its own page.
+ */
+export function DailyCard({ atoms, expanded, onMore }: { atoms: DailyAtom[]; expanded: boolean; onMore: () => void }) {
+  const { opened, markOpened } = useOpened();
+  const lead = atoms[0];
+  if (!lead) return null;
+  const totalMin = Math.max(1, Math.round(atoms.reduce((s, a) => s + a.read_seconds, 0) / 60));
+  const cover = lead.books[0] ?? (lead.pick ? { cover_url: lead.pick.cover_url, title: lead.pick.title } : null);
+  const done = opened.has(atomKey(lead));
+  const title = lead.kind === "passage" ? `“${lead.title}”` : lead.kind === "pick" && lead.pick ? lead.pick.title : lead.title;
+  const more = atoms.length - 1;
+  return (
+    <div className="cw-daily">
+      <div className="flex items-center justify-between gap-3">
+        <span className="cw-label !text-[#CFC8AE]">Paperboxd Daily · Today</span>
+        <span className="cw-pill !bg-white/10 text-[#F3EFE2]">{done ? "Read" : `${totalMin} min`}</span>
+      </div>
+      <div className="flex items-end gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Link
+            href={atomHref(lead)}
+            onClick={() => {
+              markOpened(atomKey(lead));
+              track("daily_opened", { kind: lead.kind, slug: lead.slug ?? null, position: 1 });
+            }}
+            className="cw-h2 line-clamp-3 text-balance after:absolute after:inset-0 after:rounded-[28px] after:content-['']"
+          >
+            {title}
+          </Link>
+          {lead.dek && <p className="line-clamp-2 text-sm text-[#D9D3BD]">{lead.dek}</p>}
+        </div>
+        {cover && <Cover src={cover.cover_url} title={cover.title} width={56} />}
+      </div>
+      {more > 0 && (
+        <button
+          type="button"
+          onClick={onMore}
+          aria-expanded={expanded}
+          className="relative z-10 self-start text-sm font-medium text-[#F3EFE2] underline decoration-white/30 underline-offset-4 hover:decoration-white"
+        >
+          {expanded ? "Hide today’s pieces" : `${more} more today`}
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Heart, Loader2, Lock, Repeat2, Share, Trash2 } from "lucide-react";
+import { Heart, Lock, Repeat2, Share, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/primitives/button";
 import {
@@ -14,6 +14,7 @@ import {
 import { ThoughtAvatar, ThoughtBookChip, relativeTime, shareThoughtLink, useThoughtToggles } from "@/components/ui/profile/thought-row";
 import { cn } from "@/lib/utils";
 import { type Thought } from "@/lib/thoughts";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 /** Callers from the activity feed only know part of a thought; the thread fetch fills the rest. */
 type ThoughtSeed = Partial<Thought> & { id: string; content?: string };
@@ -193,7 +194,7 @@ export function DiaryEntryDialog({
             ))}
             {loading && thread.length === 1 && (
               <div className="flex justify-center pb-4 text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-label="Loading thread" />
+                <Spinner className="h-4 w-4" label="Loading thread" />
               </div>
             )}
 
@@ -219,7 +220,7 @@ export function DiaryEntryDialog({
                       {first.isPrivate ? "Private, like the rest of the thread" : "Joins the thread under the same book"}
                     </span>
                     <Button size="sm" className="rounded-full" onClick={post} disabled={!draft.trim() || posting}>
-                      {posting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Post"}
+                      {posting ? <Spinner className="h-4 w-4" /> : "Post"}
                     </Button>
                   </div>
                 </div>

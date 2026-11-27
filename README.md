@@ -333,7 +333,6 @@ The web frontend is a Next.js 15 application deployed on Vercel.
 | Forms | react-hook-form + Zod |
 | Rich Text | Tiptap v3 (full editor with 10+ extensions) |
 | Email | Resend API (OTP codes, password resets) |
-| 3D / Visuals | Three.js, @react-three/fiber, @shadergradient/react |
 | Notifications | Sonner (toasts) |
 | Analytics | `lib/analytics.ts` — canonical event names, `anon_id` + `session_id` |
 | Book APIs | Google Books, ISBNdb, Open Library |
@@ -415,7 +414,7 @@ Everything below is served by the backend's [Discovery Engine](#discovery-engine
 - **Impressions counted on visibility**, not render (`hooks/use-rec-impression.ts`)
 
 #### Community & Reading Identity
-- **Landing page shows the real community** — trending books, live activity, lists and readers from `/api/v1/community`, no fabricated numbers
+- **Landing page: tap three books** — a wall of curated covers (`/api/books/landing`); three picks re-sort the wall around the picks' taste tags (`lib/taste-match.ts`), no account and no API call. Activity, readers and the spotlight book come from `/api/v1/community` and hide when the data is thin; no fabricated numbers
 - **Discovery shelves** — trending this week, rising, most saved — from real shelf data
 - **Social proof on book pages** (`use-book-social.ts`) — Paperboxd readers, friends who read it, lists it's on, diary notes
 - **Reading identity line** on profiles and a prompted **Top 4**
@@ -563,36 +562,48 @@ Same four dock tabs and Pip → Ask Jazy as iOS. Screens: auth · author · book
 
 ## Design System
 
-**Repository:** `Paperboxd design elements`
+**Direction: Cover Wall.** Covers carry all the colour; the interface is ink on paper. There is no brand accent colour. Design canvas (every web page, plus a motion board): https://claude.ai/artifact/PmxtjargWdGKBgSJz1Pzwh. Its `project/cw.css` holds the reference tokens.
 
-A standalone design language specification covering colors, typography, spacing, and interactive states.
+The web rollout runs in phases (`.claude/plans/`). Phase 1 (tokens, fonts, `<Cover>`, top bar) and Phase 2 (landing, signed-out nav and footer, mobile top bar) are in; most other page layouts still predate it.
 
-### Color Tokens (OKLCH)
+### Color Tokens
 
-PaperBoxd uses OKLCH for perceptually uniform colors, with a complete light/dark token set:
+Defined in `app/globals.css` (`:root` and `.dark`) and mapped into Tailwind through `@theme inline`, so `bg-background`, `text-muted-foreground`, `bg-surface-2`, `text-ink-2` and the rest work as utilities.
 
-| Role | Light | Dark |
-|---|---|---|
-| Background | `oklch(1 0 0)` — pure white | `oklch(0.18 0 0)` — deep charcoal |
-| Card / Elevated | `oklch(1 0 0)` | `oklch(0.22 0 0)` |
-| Primary | `oklch(0.205 0 0)` — dark charcoal | `oklch(0.922 0 0)` — near-white |
-| Border | `oklch(0.922 0 0)` | `oklch(1 0 0 / 10%)` |
-| Muted text | `oklch(0.556 0 0)` | `oklch(0.708 0 0)` |
-| Destructive | `oklch(0.577 0.245 27.3)` — warm red | `oklch(0.704 0.191 22.2)` |
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| `--background` | `#F6F6F4` | `#0E0E0D` | Paper |
+| `--card` / `--popover` | `#FFFFFF` | `#171715` | Raised surfaces |
+| `--foreground` / `--primary` | `#111110` | `#F2F1EC` | Ink: text, primary buttons |
+| `--primary-foreground` | `#F6F6F4` | `#0E0E0D` | Text on ink |
+| `--secondary` / `--muted` / `--accent`, `--surface-2` | `#ECECE8` | `#22221F` | Pills, search, soft buttons |
+| `--surface-3` | `#E0E0DA` | `#2D2D29` | Hover on surface-2, empty cover |
+| `--ink-2` | `#34342F` | `#D4D3CC` | Body copy |
+| `--muted-foreground` | `#6B6A64` (4.9:1) | `#A3A29A` (7.5:1) | Secondary text |
+| `--border` | `rgb(17 17 16 / .10)` | `rgb(242 241 236 / .10)` | Hairlines |
+| `--input` | `rgb(17 17 16 / .20)` | `rgb(242 241 236 / .22)` | Field outlines |
+| `--live` | `#23874B` | `#4CC27A` | Live dot only |
+| `--ember` | `#D9480F` | `#FF7A3D` | Streak flame only |
+
+Shadows: `--shadow-cover`, `--shadow-cover-lift`, `--shadow-pop`. Dark mode is the `.dark` class on `<html>`, set before paint by the inline script in `app/layout.tsx`.
 
 ### Typography
 
-| Role | Typeface | Fallback | Usage |
-|---|---|---|---|
-| Wordmark | `brooklyn-heritage-script` | Pinyon Script | Brand logo / hero |
-| Editorial H2 | `cofo-glassier` | Playfair Display | Section headings |
-| Display Accent | `el-paso` | Abril Fatface | Decorative display |
-| Display Brand | `fabulosa` | Playfair Display | Landing page |
-| Body Editorial | `helvetica` | Inter | Long-form copy |
-| UI / Body | `Geist` | Inter, system-ui | All functional UI |
-| Mono | `Geist Mono` | JetBrains Mono | Code, timestamps |
+One typeface for the UI: **Geist**, with **Geist Mono** for numbers, labels and timestamps. Both load through `next/font` (`--font-geist-sans`, `--font-geist-mono`) and `body` uses `font-sans`. Adobe Fonts (Typekit) is no longer loaded.
 
-**Semantic type classes:** `.pb-wordmark`, `.pb-h1`, `.pb-h2`, `.pb-h3`, `.pb-body`, `.pb-body-editorial`, `.pb-muted`, `.pb-small`, `.pb-mono`
+`next/font` hashes family names, so a bare `"Geist"` or `"Playfair Display"` in a font stack never matches. Use the variables: `var(--font-geist-sans)`, `var(--font-geist-mono)`, and, until the pages that use them are rebuilt, `var(--font-playfair)` and `var(--font-pinyon)`.
+
+### Components
+
+`app/globals.css` has a flat `cw-*` layer ported from the canvas's `cw.css`: type (`cw-display`, `cw-h1`–`cw-h3`, `cw-lead`, `cw-label`, `cw-num`), buttons (`cw-btn` + `cw-btn-ink` / `-line` / `-paper` / `-lg` / `-sm`), `cw-card`, `cw-pill`, `cw-av`, the landing wall (`cw-wall`, `cw-tile`, `cw-tick`, `cw-slot`), `cw-marquee`, `cw-acc`, and motion (`cw-rise`, `cw-fadeUp`). These rules are unlayered, so they beat Tailwind utilities on the same property: override with `!` (for example `!pt-6`) or add a modifier class. The logo is `components/ui/brand/paperboxd-logo.tsx`.
+
+### Covers
+
+`components/ui/shared/cover.tsx` is the one way to draw a book: a 2:3 cover with a 3px radius and a spine sheen. It lifts on hover when a link, a button or a `.pb-cover-lift` element wraps it directly. When a cover is missing, is `DEFAULT_COVER` or fails to load, it draws a typeset stand-in: title and author on one of eight muted colours, picked by a hash of the title so the colour stays the same. Covers sit on the page, never inside a card. Width comes from the parent.
+
+### Motion
+
+`--ease-out` `cubic-bezier(.2,.8,.2,1)` · `--ease-in-out` `cubic-bezier(.65,0,.35,1)` · `--ease-spring` `cubic-bezier(.34,1.56,.64,1)` · `--dur-1..4` 120 / 200 / 320 / 560 ms. The first two also retune Tailwind's `ease-out` and `ease-in-out` utilities. `prefers-reduced-motion: reduce` cuts every animation and transition to 1ms, site-wide.
 
 ### Mobile Palette (Brutalist Paper)
 
@@ -610,13 +621,13 @@ Both native apps draw one light "paper and ink" kit on every screen, from the *H
 ### Spacing & Radius
 
 ```
---radius:     0.625rem (10px)   base
---radius-sm:  0.375rem (6px)
---radius-md:  0.5rem   (8px)
---radius-lg:  0.625rem (10px)
---radius-xl:  0.875rem (14px)
---radius-2xl: 1rem     (16px)   cards
---radius-full: 9999px            pills
+--radius:       0.75rem (12px)   base
+--radius-sm:    8px
+--radius-md:    10px
+--radius-lg:    12px
+--radius-xl:    16px
+--radius-cover: 3px              book covers
+rounded-full                     buttons, pills, search, nav links
 ```
 
 ### Design Principles

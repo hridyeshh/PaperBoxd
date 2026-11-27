@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Loader2, ArrowLeft, Eye, EyeOff, Check } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Check } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -15,7 +15,8 @@ import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "@/components/ui/auth/auth-shell";
 import { PasswordInput } from "@/components/ui/auth/password-input-2";
-import { AuthInput, AuthPrimaryButton, AuthGhostButton, authInputClass } from "@/components/ui/auth/auth-kit";
+import { AuthInput, AuthPrimaryButton, AuthGhostButton, authInputClass, authInvalidClass } from "@/components/ui/auth/auth-kit";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 const resetPasswordSchema = z
   .object({
@@ -100,18 +101,17 @@ function ResetPasswordForm() {
           title="Invalid reset link"
           description="This password reset link is invalid or has expired."
           badge={undefined}
-          sideContent={undefined}
         >
           <div className="space-y-3 text-center">
-            <p className="text-sm text-white/50">Please request a new password reset link.</p>
+            <p className="text-sm text-muted-foreground">Please request a new password reset link.</p>
             <Link href="/auth/forgot-password">
-              <AuthGhostButton type="button" className="border border-white/10">
+              <AuthGhostButton type="button" className="cw-btn-line">
                 Request new link
               </AuthGhostButton>
             </Link>
             <Link
               href="/auth"
-              className="inline-flex items-center text-sm text-white/40 hover:text-white transition-colors"
+              className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors"
             >
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to sign in
@@ -128,7 +128,6 @@ function ResetPasswordForm() {
         title="Reset your password"
         description="Enter your new password below."
         badge={undefined}
-        sideContent={undefined}
       >
         <motion.div
           initial={{ opacity: 0, y: 16 }}
@@ -141,36 +140,36 @@ function ResetPasswordForm() {
                 initial={{ scale: 0.6, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ type: "spring", stiffness: 380, damping: 22 }}
-                className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10"
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-secondary"
               >
-                <Check className="h-6 w-6 text-emerald-400" />
+                <Check className="h-6 w-6 text-foreground" />
               </motion.div>
               <div className="space-y-1.5">
-                <h2 className="text-lg font-semibold text-white">Password reset successful</h2>
-                <p className="text-sm text-white/50">Redirecting to sign in...</p>
+                <h2 className="cw-h3">Password reset successful</h2>
+                <p className="text-sm text-muted-foreground">Redirecting to sign in...</p>
               </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="password" className="text-white/70 text-xs uppercase tracking-wider">
+                <Label htmlFor="password" className="text-sm font-medium text-foreground">
                   New password
                 </Label>
                 <PasswordInput
                   id="password"
                   placeholder="Enter your new password"
                   disabled={isLoading}
-                  inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                  inputClassName={cn(authInputClass, "pr-12", errors.password && authInvalidClass)}
                   strengthLabel="Strength"
                   showStrengthLabel={false}
                   wrapperClassName="space-y-2.5"
                   {...register("password")}
                 />
-                {errors.password ? <p className="text-xs text-rose-400">{errors.password.message}</p> : null}
+                {errors.password ? <p className="text-xs text-destructive">{errors.password.message}</p> : null}
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="confirmPassword" className="text-white/70 text-xs uppercase tracking-wider">
+                <Label htmlFor="confirmPassword" className="text-sm font-medium text-foreground">
                   Confirm new password
                 </Label>
                 <div className="relative">
@@ -186,19 +185,19 @@ function ResetPasswordForm() {
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition-colors"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
                 {errors.confirmPassword ? (
-                  <p className="text-xs text-rose-400">{errors.confirmPassword.message}</p>
+                  <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>
                 ) : null}
               </div>
 
               <AuthPrimaryButton type="submit" disabled={isLoading}>
                 {isLoading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Resetting...</>
+                  <><Spinner className="mr-2 h-4 w-4" /> Resetting...</>
                 ) : (
                   "Reset password"
                 )}
@@ -207,7 +206,7 @@ function ResetPasswordForm() {
               <div className="text-center">
                 <Link
                   href="/auth"
-                  className="inline-flex items-center text-sm text-white/40 hover:text-white transition-colors"
+                  className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <ArrowLeft className="mr-2 h-4 w-4" />
                   Back to sign in
@@ -226,9 +225,9 @@ export default function ResetPasswordPage() {
     <Suspense
       fallback={
         <main className="relative min-h-screen overflow-hidden">
-          <AuthShell title="Loading..." description="Please wait..." badge={undefined} sideContent={undefined}>
+          <AuthShell title="Loading..." description="Please wait..." badge={undefined}>
             <div className="flex items-center justify-center py-6">
-              <Loader2 className="h-6 w-6 animate-spin text-white/60" />
+              <Spinner className="h-6 w-6 text-muted-foreground" />
             </div>
           </AuthShell>
         </main>

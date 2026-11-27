@@ -42,7 +42,7 @@ function VibePhone() {
         <div className="pbw-spot__screen">
           <div style={{ padding: "22px 16px 0" }}>
             <div style={{ fontFamily: '"Geist Mono", monospace', fontSize: 8.5, letterSpacing: ".2em", textTransform: "uppercase", color: "#aaa" }}>Vibe search</div>
-            <div style={{ marginTop: 10, background: "#f5f5f5", borderRadius: 10, padding: "10px 12px", fontFamily: '"Playfair Display", serif', fontStyle: "italic", fontSize: 12.5, color: "#333", lineHeight: 1.35 }}>
+            <div style={{ marginTop: 10, background: "#f5f5f5", borderRadius: 10, padding: "10px 12px", fontFamily: "var(--font-geist-sans)", fontSize: 12.5, color: "#333", lineHeight: 1.35 }}>
               &ldquo;slow, cold, someone is quietly falling apart&rdquo;
             </div>
             <div style={{ marginTop: 14, display: "flex", justifyContent: "space-between", fontFamily: '"Geist Mono", monospace', fontSize: 8, letterSpacing: ".12em", color: "#bbb", textTransform: "uppercase" }}>
@@ -54,7 +54,7 @@ function VibePhone() {
                 return (
                   <div key={i}>
                     <div style={{ aspectRatio: "2/3", background: coverBg(cov), borderRadius: 4, boxShadow: "0 6px 14px rgba(0,0,0,.2)" }} />
-                    <div style={{ marginTop: 5, fontFamily: '"Playfair Display", serif', fontWeight: 600, fontSize: 8, lineHeight: 1.2, color: "#222", whiteSpace: "pre-line", overflow: "hidden" }}>{cov.title}</div>
+                    <div style={{ marginTop: 5, fontFamily: "var(--font-geist-sans)", fontWeight: 600, fontSize: 8, lineHeight: 1.2, color: "#222", whiteSpace: "pre-line", overflow: "hidden" }}>{cov.title}</div>
                   </div>
                 );
               })}

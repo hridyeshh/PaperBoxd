@@ -1,41 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { PaperboxdLogo } from "@/components/ui/brand/paperboxd-logo";
 
+// Served from public/auth-covers (copied from openlibrary's -L size) so the wall
+// fills on first paint instead of waiting on 32 remote fetches. 9780061935466 was
+// dropped: openlibrary only has a 1x1 placeholder for it.
 export const AUTH_BOOK_COVERS = [
-  "https://covers.openlibrary.org/b/isbn/9780439708180-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780451524935-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780743273565-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780061935466-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780141439518-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780062315007-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780441013593-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780439023481-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780345391803-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9781451626650-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780385490818-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9781451673319-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780062316097-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780307588371-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780307454546-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780316769174-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780060850524-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780307387899-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9781594631931-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780375842207-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780316160179-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780679745587-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780156027328-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780307474278-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9781524763138-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780399590504-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9781594483851-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780618640157-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780486415871-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780385737951-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780439064873-L.jpg",
-  "https://covers.openlibrary.org/b/isbn/9780439136365-L.jpg",
-] as const;
+  "9780439708180", "9780451524935", "9780743273565", "9780141439518", "9780062315007",
+  "9780441013593", "9780439023481", "9780345391803", "9781451626650", "9780385490818",
+  "9781451673319", "9780062316097", "9780307588371", "9780307454546", "9780316769174",
+  "9780060850524", "9780307387899", "9781594631931", "9780375842207", "9780316160179",
+  "9780679745587", "9780156027328", "9780307474278", "9781524763138", "9780399590504",
+  "9781594483851", "9780618640157", "9780486415871", "9780385737951", "9780439064873",
+  "9780439136365",
+].map((isbn) => `/auth-covers/${isbn}.jpg`);
 
 function CoverColumn({
   direction,
@@ -56,7 +36,7 @@ function CoverColumn({
         {doubled.map((src, i) => (
           <div
             key={`${src}-${i}`}
-            className="mb-1.5 w-full overflow-hidden rounded-md md:mb-2"
+            className="mb-1.5 w-full overflow-hidden rounded-[3px] md:mb-4"
             style={{ aspectRatio: "2/3" }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -99,7 +79,7 @@ export function AuthBookColumnsStrip({ className }: { className?: string }) {
         "relative aspect-[16/10] max-h-[26vh] w-full overflow-hidden rounded-2xl",
         className
       )}
-      style={{ background: "#0c0a0a" }}
+      style={{ background: "#111110" }}
     >
       <div className="absolute left-1/2 top-1/2 h-[150%] w-[150%] -translate-x-1/2 -translate-y-1/2 -rotate-45">
         <div className="flex h-full gap-1 px-1">
@@ -111,54 +91,40 @@ export function AuthBookColumnsStrip({ className }: { className?: string }) {
       </div>
       <div
         className="pointer-events-none absolute inset-x-0 top-0 z-10 h-10"
-        style={{ background: "linear-gradient(to bottom, #0c0a0a, transparent)" }}
+        style={{ background: "linear-gradient(to bottom, #111110, transparent)" }}
       />
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-10"
-        style={{ background: "linear-gradient(to top, #0c0a0a, transparent)" }}
+        style={{ background: "linear-gradient(to top, #111110, transparent)" }}
       />
     </div>
   );
 }
 
-/** Dark mosaic panel with edge fades — desktop auth left panel. */
-export function AuthBookColumnsPanel({
-  className,
-  showWordmark = false,
-  wordmarkClassName,
-  taglineClassName,
-}: {
-  className?: string;
-  showWordmark?: boolean;
-  wordmarkClassName?: string;
-  taglineClassName?: string;
-}) {
+/**
+ * Desktop auth left panel (canvas project/Auth.dc.html `.wallside`): a tilted
+ * wall of drifting covers on near-black, the logo on top, one line at the foot.
+ */
+export function AuthBookColumnsPanel({ className }: { className?: string }) {
   return (
-    <div
-      className={cn("relative overflow-hidden", className)}
-      style={{ background: "#0c0a0a" }}
-    >
-      <AuthBookColumns />
-
+    <aside className={cn("relative overflow-hidden bg-[#111110]", className)} aria-label="Paperboxd">
+      <div className="absolute -inset-x-5 -inset-y-10 flex rotate-[-6deg] scale-[1.08] gap-4" aria-hidden>
+        <CoverColumn direction="up" speed={70} covers={COL1} />
+        <CoverColumn direction="down" speed={80} covers={COL2} />
+        <CoverColumn direction="up" speed={64} covers={COL3} />
+        <CoverColumn direction="down" speed={76} covers={COL4} />
+      </div>
+      {/* Scrim so the logo and the line read over any cover. */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20 md:h-28"
-        style={{ background: "linear-gradient(to bottom, #0c0a0a, transparent)" }}
+        className="pointer-events-none absolute inset-0 z-10"
+        style={{ background: "linear-gradient(180deg,rgb(17 17 16/.55),rgb(17 17 16/.05) 30%,rgb(17 17 16/.1) 60%,rgb(17 17 16/.9))" }}
       />
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-32 md:h-52"
-        style={{ background: "linear-gradient(to top, #0c0a0a, transparent)" }}
-      />
-      <div
-        className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden w-20 md:block"
-        style={{ background: "linear-gradient(to right, transparent, #0c0a0a)" }}
-      />
-
-      {showWordmark && (
-        <div className="absolute bottom-8 left-8 z-20 hidden select-none md:block">
-          <p className={wordmarkClassName}>PaperBoxd</p>
-          <p className={taglineClassName}>Your reading universe</p>
-        </div>
-      )}
-    </div>
+      <Link href="/" className="absolute left-8 top-7 z-20 text-[#F6F6F4]">
+        <PaperboxdLogo />
+      </Link>
+      <p className="cw-h1 absolute inset-x-8 bottom-9 z-20 max-w-[460px] !text-[44px] text-[#F6F6F4]">
+        Every book you’ve ever read, in one wall.
+      </p>
+    </aside>
   );
 }

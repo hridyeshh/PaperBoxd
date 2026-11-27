@@ -4,6 +4,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { OnboardingFlow } from "@/components/ui/onboarding/onboarding-flow";
+import BookLoader from "@/components/ui/features/book-loader";
 
 export default function OnboardingPage() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -39,10 +40,9 @@ export default function OnboardingPage() {
 
   if (isLoading || checking) {
     return (
-      <div
-        className="fixed inset-0 flex items-center justify-center"
-        style={{ background: "#0a0a0a" }}
-      />
+      <div className="fixed inset-0 flex items-center justify-center bg-background">
+        <BookLoader size="md" speed="fast" />
+      </div>
     );
   }
 

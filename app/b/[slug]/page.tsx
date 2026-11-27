@@ -4,40 +4,34 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { Playfair_Display } from "next/font/google";
-import { BookOpen, Star, Heart, Share2, NotebookPen, Link2, Search, Send, BookMarked, BookmarkPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Heart, Link2, ListPlus, Search, Send, Share, Star } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import BookLoader from "@/components/ui/features/book-loader";
 import { NotFoundPage } from "@/components/ui/pages/not-found-page";
 import { Button } from "@/components/ui/primitives/button";
 import { Header } from "@/components/ui/layout/header-with-search";
 import { HomeLayoutHeader } from "@/components/ui/layout/home-layout-header";
 import { useIsMobile } from "@/hooks/use-media-query";
 import { stripHtmlTags, cn, DEFAULT_AVATAR } from "@/lib/utils";
-import { SignupPromptDialog } from "@/components/ui/dialogs/signup-prompt-dialog";
+import { SignupGate, type GateAction } from "@/components/ui/dialogs/signup-gate";
 import { BookCarousel, BookCarouselBook } from "@/components/ui/home/book-carousel";
 import { DiaryEditorDialog } from "@/components/ui/dialogs/diary-editor-dialog";
 import { FinishDialog } from "@/components/ui/book/finish-dialog";
 import { AddToListDialog } from "@/components/ui/dialogs/add-to-list-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/primitives/dialog";
 import { Input } from "@/components/ui/primitives/input";
-import { ReadingProgress } from "@/components/ui/features/reading-progress";
 import { StarRating, MIN_PAGES_TO_RATE } from "@/components/ui/star-rating";
 import { ReviewsList } from "@/components/ui/reviews-list";
 import { useBookSocial, useBookFit } from "@/hooks/use-book-social";
 import { track } from "@/lib/analytics";
 import { celebrateStreakIfFirstLog } from "@/components/ui/features/streak-takeover";
-import { FriendsProof, ReaderRating, ShelfActivity, BookLists } from "@/components/ui/book/social-proof";
+import { HeroRating, ProofStrip, BookLists, RatingBars, oneDecimal, avatarBg } from "@/components/ui/book/social-proof";
 import { ReadNowSection, type ReadLinks } from "@/components/ui/book/read-now-section";
-
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "700", "800"],
-  style: ["normal", "italic"],
-});
+import { ProgressRow } from "@/components/ui/book/progress-row";
+import { BookPageSkeleton } from "@/components/ui/book/book-skeleton";
+import { useCoverTint } from "@/components/ui/book/use-cover-tint";
+import { Cover } from "@/components/ui/shared/cover";
 
 interface IndustryIdentifier {
   type?: string;
@@ -107,97 +101,11 @@ type AuthorBio = {
   wikipedia_url: string;
 };
 
-type CollectionEntry = {
-  bookId?: string;
-  book_id?: string;
-  id?: string;
-  _id?: string;
-  isbndbId?: string;
-  openLibraryId?: string;
-  googleBooksId?: string;
-  title?: string;
-  volumeInfo?: {
-    title?: string;
-    industryIdentifiers?: IndustryIdentifier[];
-  };
-  book?: {
-    id?: string;
-    _id?: string;
-    bookId?: string;
-    book_id?: string;
-    isbndbId?: string;
-    openLibraryId?: string;
-    googleBooksId?: string;
-    volumeInfo?: {
-      title?: string;
-      industryIdentifiers?: IndustryIdentifier[];
-    };
-  };
-};
+/** The server keeps one bookshelf status per book; the shelf control mirrors it. */
+type Shelf = "to-read" | "reading" | "read" | null;
 
-/** Collect every identifier-ish string a book object exposes (root + nested `.book`). */
-function collectBookIdentifiers(b: BookDetails | CollectionEntry): Set<string> {
-  const ids = new Set<string>();
-  const add = (v?: string | null) => {
-    if (!v) return;
-    const s = String(v).trim();
-    if (!s) return;
-    ids.add(s);
-    const digits = s.replace(/\D/g, "");
-    if (digits && (digits.length === 10 || digits.length === 13) && digits !== s) {
-      ids.add(digits);
-    }
-  };
-
-  const r = b as Record<string, unknown>;
-  add(r.id as string | undefined);
-  add(r._id as string | undefined);
-  add(r.bookId as string | undefined);
-  add(r.book_id as string | undefined);
-  add(r.isbndbId as string | undefined);
-  add(r.openLibraryId as string | undefined);
-  add(r.googleBooksId as string | undefined);
-
-  const nested = (b as CollectionEntry).book;
-  if (nested) {
-    add(nested.id);
-    add(nested._id);
-    add(nested.bookId);
-    add(nested.book_id);
-    add(nested.isbndbId);
-    add(nested.openLibraryId);
-    add(nested.googleBooksId);
-  }
-
-  const volumeInfos = [
-    (b as BookDetails).volumeInfo,
-    (b as CollectionEntry).volumeInfo,
-    nested?.volumeInfo,
-  ];
-  for (const vi of volumeInfos) {
-    if (!vi?.industryIdentifiers) continue;
-    for (const x of vi.industryIdentifiers) {
-      add(x.identifier);
-    }
-  }
-  return ids;
-}
-
-/** Match a list entry from /api/users/.../books to the loaded book. */
-function collectionEntryMatchesBook(book: BookDetails, b: CollectionEntry): boolean {
-  const pageIds = collectBookIdentifiers(book);
-  const entryIds = collectBookIdentifiers(b);
-  for (const x of pageIds) {
-    if (entryIds.has(x)) return true;
-  }
-  const t1 = book.volumeInfo?.title?.toLowerCase();
-  if (t1) {
-    if (b.title?.toLowerCase() === t1) return true;
-    if (b.volumeInfo?.title?.toLowerCase() === t1) return true;
-    if (b.book?.volumeInfo?.title?.toLowerCase() === t1) return true;
-  }
-  return false;
-}
+/** Shelf → the books route's POST type, which maps to that Go status. */
+const SHELF_TYPE = { "to-read": "tbr", reading: "currently_reading", read: "bookshelf" } as const;
 
 /** 10- or 13-digit ISBN for Postgres resolve (ISBNdb / Go expect digits only). */
 function extractIsbnDigitsForResolve(book: BookDetails): string | undefined {
@@ -238,17 +146,20 @@ function extractGoogleVolumeIdForResolve(book: BookDetails): string | undefined 
   return undefined;
 }
 
-/** Generate initials-based gradient color for author avatar */
-function authorGradient(name: string): string {
-  const hash = name.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
-  const gradients = [
-    "linear-gradient(135deg,#5a8050,#2a4a2a)",
-    "linear-gradient(135deg,#b85c38,#6e2f1f)",
-    "linear-gradient(135deg,#3a7bd5,#1a1a5e)",
-    "linear-gradient(135deg,#a8893f,#5a4520)",
-    "linear-gradient(135deg,#8a5a8a,#3e2845)",
-  ];
-  return gradients[hash % gradients.length];
+/** Largest cover the record carries, or "" for the typeset fallback. */
+function coverOf(book: BookDetails): string {
+  const l = book.volumeInfo.imageLinks;
+  return l?.extraLarge || l?.large || l?.medium || l?.thumbnail || l?.smallThumbnail || "";
+}
+
+/** "en" → "English"; falls back to the code when the runtime doesn't know it. */
+function languageName(code?: string): string | null {
+  if (!code) return null;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
 }
 
 function getInitials(name: string): string {
@@ -281,16 +192,20 @@ export default function BookDetailPage() {
 
   // Track if book is in user's collections
   const [isLiked, setIsLiked] = React.useState(false);
-  const [isInBookshelf, setIsInBookshelf] = React.useState(false);
-  const [isInTBR, setIsInTBR] = React.useState(false);
+  const [shelf, setShelf] = React.useState<Shelf>(null);
+  const isInBookshelf = shelf === "read";
 
   // Reading progress
   const [pagesRead, setPagesRead] = React.useState(0);
+  const [startedAt, setStartedAt] = React.useState<string | null>(null);
+  // What the shelf control shows: the server files a part-read book as to-read,
+  // so logged pages read as Reading.
+  const shownShelf: Shelf = shelf === "read" ? "read" : shelf === "reading" || pagesRead > 0 ? "reading" : shelf;
   const [isUpdatingProgress, setIsUpdatingProgress] = React.useState(false);
 
-  // Sign-up prompt dialog state
+  // Sign-up gate (signed out): which action opened it
   const [showSignupPrompt, setShowSignupPrompt] = React.useState(false);
-  const [signupAction, setSignupAction] = React.useState<"bookshelf" | "like" | "tbr" | "general">("general");
+  const [signupAction, setSignupAction] = React.useState<GateAction>("to-read");
 
   // Diary editor dialog state
   const [showDiaryEditor, setShowDiaryEditor] = React.useState(false);
@@ -321,9 +236,6 @@ export default function BookDetailPage() {
   const [authorBios, setAuthorBios] = React.useState<Record<string, AuthorBio>>({});
   const [expandedBios, setExpandedBios] = React.useState<Set<string>>(new Set());
 
-  // Tab state
-  const [activeTab, setActiveTab] = React.useState("description");
-
   // Description expanded state
   const [descExpanded, setDescExpanded] = React.useState(false);
 
@@ -332,6 +244,10 @@ export default function BookDetailPage() {
   const socialBookId = book?._id || book?.bookId || book?.id || null;
   const { social, loaded: socialLoaded } = useBookSocial(socialBookId);
   const fit = useBookFit(socialBookId);
+
+  // Header colour follows the cover; the reading row is focused from the shelf control.
+  const tint = useCoverTint(book ? coverOf(book) : "", book?.volumeInfo.title ?? "");
+  const progressRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     if (!slug) return;
@@ -395,8 +311,7 @@ export default function BookDetailPage() {
   React.useEffect(() => {
     if (!book || !isAuthenticated || !user?.username) {
       setIsLiked(false);
-      setIsInBookshelf(false);
-      setIsInTBR(false);
+      setShelf(null);
       setExistingDiaryContent("");
       setPagesRead(0);
       return;
@@ -406,54 +321,26 @@ export default function BookDetailPage() {
       try {
         const username = user?.username;
         const bookId = book.id || book._id || book.bookId;
+        if (!bookId) return;
+        const base = `/api/users/${encodeURIComponent(username)}`;
+        const id = encodeURIComponent(String(bookId));
 
-        const [likedRes, bookshelfRes, tbrRes, progressRes] = await Promise.all([
-          fetch(`/api/users/${encodeURIComponent(username)}/books?type=liked`),
-          fetch(`/api/users/${encodeURIComponent(username)}/books?type=bookshelf`),
-          fetch(`/api/users/${encodeURIComponent(username)}/books?type=tbr`),
-          bookId ? fetch(`/api/users/${encodeURIComponent(username)}/reading-progress?bookId=${encodeURIComponent(bookId as string)}`) : null,
+        // Per-book lookups: matching against the paged shelf lists missed older books.
+        const [statusRes, progressRes] = await Promise.all([
+          fetch(`${base}/books?type=status&bookId=${id}`),
+          fetch(`${base}/reading-progress?bookId=${id}`),
         ]);
 
-        if (likedRes.ok) {
-          const likedData = await likedRes.json();
-          const isInLiked = Array.isArray(likedData.books)
-            ? likedData.books.some((b: unknown) => collectionEntryMatchesBook(book, b as Parameters<typeof collectionEntryMatchesBook>[1]))
-            : false;
-          setIsLiked(isInLiked);
+        if (statusRes.ok) {
+          const s = (await statusRes.json()) as { isRead?: boolean; isLiked?: boolean; isTBR?: boolean; isOnShelf?: boolean };
+          setIsLiked(!!s.isLiked);
+          setShelf(s.isRead ? "read" : s.isTBR ? "to-read" : s.isOnShelf ? "reading" : null);
         }
 
-        if (bookshelfRes.ok) {
-          const bookshelfData = await bookshelfRes.json();
-          const isInShelf = Array.isArray(bookshelfData.books)
-            ? bookshelfData.books.some((b: unknown) => collectionEntryMatchesBook(book, b as Parameters<typeof collectionEntryMatchesBook>[1]))
-            : false;
-          setIsInBookshelf(isInShelf);
-        }
-
-        let tbrData: { books?: unknown[] } = { books: [] };
-        if (tbrRes.ok) {
-          tbrData = await tbrRes.json();
-          const isInTbr = Array.isArray(tbrData.books)
-            ? tbrData.books.some((b: unknown) => collectionEntryMatchesBook(book, b as Parameters<typeof collectionEntryMatchesBook>[1]))
-            : false;
-          setIsInTBR(isInTbr);
-        }
-
-        if (progressRes && progressRes.ok) {
+        if (progressRes.ok) {
           const progressData = await progressRes.json();
-          const fetchedPagesRead =
-            typeof progressData.pagesRead === "number" ? progressData.pagesRead : 0;
-          setPagesRead(fetchedPagesRead);
-          if (fetchedPagesRead > 0) {
-            const stillTbr = Array.isArray(tbrData.books)
-              ? tbrData.books.some((b: unknown) =>
-                  collectionEntryMatchesBook(book, b as Parameters<typeof collectionEntryMatchesBook>[1])
-                )
-              : false;
-            setIsInTBR(stillTbr);
-          } else {
-            setIsInTBR(false);
-          }
+          setPagesRead(typeof progressData.pagesRead === "number" ? progressData.pagesRead : 0);
+          setStartedAt(typeof progressData.startedAt === "string" ? progressData.startedAt : null);
         }
       } catch (err) {
         console.error("Error checking book status:", err);
@@ -673,14 +560,7 @@ export default function BookDetailPage() {
         const bookId = book._id || book.bookId;
         const primaryAuthor = book.volumeInfo?.authors?.[0];
 
-        const promises = [
-          fetch(`/api/recommendations/similar/${bookId}?limit=20`)
-            .then(res => res.ok ? res.json() : { books: [] })
-            .then(data => setSimilarBooks(data.books || []))
-            .catch(() => {
-              setSimilarBooks([]);
-            }),
-        ];
+        const promises: Promise<void>[] = [];
 
         if (primaryAuthor) {
           promises.push(
@@ -726,11 +606,33 @@ export default function BookDetailPage() {
     fetchCarousels();
   }, [book]);
 
+  // Recommendations are for signed-in readers only; signed-out visitors keep the author shelf.
+  const similarForId = book?._id || book?.bookId;
+  React.useEffect(() => {
+    if (!similarForId || !isAuthenticated) {
+      setSimilarBooks([]);
+      return;
+    }
+    let live = true;
+    fetch(`/api/recommendations/similar/${similarForId}?limit=20`)
+      .then((res) => (res.ok ? res.json() : { books: [] }))
+      .then((data) => live && setSimilarBooks(data.books || []))
+      .catch(() => live && setSimilarBooks([]));
+    return () => {
+      live = false;
+    };
+  }, [similarForId, isAuthenticated]);
+
+  const header = isMobile ? <Header minimalMobile /> : <HomeLayoutHeader />;
+
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <BookLoader />
-      </div>
+      <main className="min-h-screen overflow-x-clip bg-background [overflow-anchor:none]">
+        {header}
+        <div className="pt-16">
+          <BookPageSkeleton />
+        </div>
+      </main>
     );
   }
 
@@ -739,13 +641,7 @@ export default function BookDetailPage() {
   }
 
   const { volumeInfo } = book;
-  const coverImage =
-    volumeInfo.imageLinks?.extraLarge ||
-    volumeInfo.imageLinks?.large ||
-    volumeInfo.imageLinks?.medium ||
-    volumeInfo.imageLinks?.thumbnail ||
-    volumeInfo.imageLinks?.smallThumbnail ||
-    "";
+  const coverImage = coverOf(book);
 
   const formatPublishedDate = (dateStr?: string) => {
     if (!dateStr) return null;
@@ -866,98 +762,65 @@ export default function BookDetailPage() {
     setShowFinish(true);
   }
 
-  function handleBookshelf() {
+  /**
+   * One shelf at a time, as on the server. Tapping the shelf the book is on
+   * takes it off your shelves (the row, and its page, go with it).
+   */
+  function handleShelf(target: NonNullable<Shelf>) {
     if (!isAuthenticated) {
-      setSignupAction("bookshelf");
+      setSignupAction(target);
       setShowSignupPrompt(true);
       return;
     }
     if (!user?.username || !book) return;
+    const username = user.username;
 
     const isOpenLibraryId = book.id?.startsWith("OL") || book.id?.startsWith("/works/");
     const canonicalId = String(book.id || book._id || book.bookId || "");
     const isbnDigits = extractIsbnDigitsForResolve(book);
     const googleVol = extractGoogleVolumeIdForResolve(book);
 
-    const prev = isInBookshelf;
-    const next = !prev;
-    setIsInBookshelf(next);
+    const prevShelf = shelf;
+    const prevPages = pagesRead;
+    const next: Shelf = shownShelf === target ? null : target;
+    setShelf(next);
+    if (!next) setPagesRead(0);
 
-    const url = `/api/users/${encodeURIComponent(user.username)}/books`;
-    const body: Record<string, unknown> = { type: "bookshelf", bookId: canonicalId };
+    const body: Record<string, unknown> = { type: next ? SHELF_TYPE[next] : "bookshelf", bookId: canonicalId };
     if (isbnDigits) body.isbndbId = isbnDigits;
     if (isOpenLibraryId && book.id) body.openLibraryId = book.id;
     if (googleVol && !isbnDigits) body.googleBooksId = googleVol;
-    if (next) body.finishedOn = new Date().toISOString();
+    if (next === "read") body.finishedOn = new Date().toISOString();
+
+    const revert = (message: string) => {
+      toast.error(message);
+      setShelf(prevShelf);
+      setPagesRead(prevPages);
+    };
 
     void (async () => {
       try {
-        const response = await fetch(url, {
+        const response = await fetch(`/api/users/${encodeURIComponent(username)}/books`, {
           method: next ? "POST" : "DELETE",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
         if (!response.ok) {
           const err = await response.json().catch(() => ({}));
-          toast.error(typeof err?.error === "string" ? err.error : "Could not update bookshelf");
-          setIsInBookshelf(prev);
-        } else if (next) {
-          celebrateFinish(canonicalId);
-          void celebrateStreakIfFirstLog(user.username);
+          return revert(typeof err?.error === "string" ? err.error : "Could not update your shelf");
         }
-      } catch {
-        toast.error("Could not update bookshelf");
-        setIsInBookshelf(prev);
-      }
-    })();
-  }
-
-  function handleTBR() {
-    if (!isAuthenticated) {
-      setSignupAction("tbr");
-      setShowSignupPrompt(true);
-      return;
-    }
-    if (!user?.username || !book) return;
-
-    const isOpenLibraryId = book.id?.startsWith("OL") || book.id?.startsWith("/works/");
-    const canonicalId = String(book.id || book._id || book.bookId || "");
-    const isbnDigits = extractIsbnDigitsForResolve(book);
-    const googleVol = extractGoogleVolumeIdForResolve(book);
-
-    const prev = isInTBR;
-    const next = !prev;
-    setIsInTBR(next);
-
-    const url = `/api/users/${encodeURIComponent(user.username)}/books`;
-    const body: Record<string, unknown> = { type: "tbr", bookId: canonicalId };
-    if (isbnDigits) body.isbndbId = isbnDigits;
-    if (isOpenLibraryId && book.id) body.openLibraryId = book.id;
-    if (googleVol && !isbnDigits) body.googleBooksId = googleVol;
-
-    void (async () => {
-      try {
-        const response = await fetch(url, {
-          method: next ? "POST" : "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok) {
-          const err = await response.json().catch(() => ({}));
-          toast.error(typeof err?.error === "string" ? err.error : "Could not update TBR");
-          setIsInTBR(prev);
-        } else if (next) {
+        if (next === "read") celebrateFinish(canonicalId);
+        if (next === "to-read") {
           // Saving a book was silent too — the start of the loop deserves the
           // same acknowledgement as the end of it.
           track("book_added_to_shelf", {}, canonicalId);
           toast.success("Saved to your TBR.", {
             description: "It'll be waiting on your home page.",
           });
-          void celebrateStreakIfFirstLog(user.username);
         }
+        if (next) void celebrateStreakIfFirstLog(username);
       } catch {
-        toast.error("Could not update TBR");
-        setIsInTBR(prev);
+        revert("Could not update your shelf");
       }
     })();
   }
@@ -966,9 +829,10 @@ export default function BookDetailPage() {
     if (!user?.username || !book || isUpdatingProgress) return;
 
     const prevPagesRead = pagesRead;
+    const prevShelf = shelf;
     setPagesRead(newPagesRead);
-    if (newPagesRead > 0) setIsInTBR(true);
-    else setIsInTBR(false);
+    // The server files a part-read book as to-read (shown as Reading).
+    if (newPagesRead > 0) setShelf("to-read");
 
     setIsUpdatingProgress(true);
     try {
@@ -989,18 +853,21 @@ export default function BookDetailPage() {
 
       if (response.ok) {
         const data = await response.json();
-        if (data.isComplete) celebrateFinish(String(book.id || book._id || book.bookId || ""));
+        if (data.isComplete) {
+          setShelf("read"); // the server shelves it as read on the last page
+          celebrateFinish(String(book.id || book._id || book.bookId || ""));
+        }
         // Only forward progress is a log; correcting a page count down is not.
         if (newPagesRead > prevPagesRead) void celebrateStreakIfFirstLog(user.username);
       } else {
         setPagesRead(prevPagesRead);
-        setIsInTBR(prevPagesRead > 0);
+        setShelf(prevShelf);
         toast.error("Failed to update reading progress");
       }
     } catch (err) {
       console.error("Error updating reading progress:", err);
       setPagesRead(prevPagesRead);
-      setIsInTBR(prevPagesRead > 0);
+      setShelf(prevShelf);
       toast.error("Failed to update reading progress");
     } finally {
       setIsUpdatingProgress(false);
@@ -1008,57 +875,79 @@ export default function BookDetailPage() {
   }
 
   // ── Derived values ────────────────────────────────────────────────────────
-  const primaryAuthor = volumeInfo.authors?.[0] ?? "";
+  const authors = Array.from(new Set((volumeInfo.authors ?? []).filter(Boolean)));
+  const primaryAuthor = authors[0] ?? "";
   const pageCount = volumeInfo.pageCount ?? 0;
   const readTimeMin = pageCount > 0 ? Math.round((pageCount / 40) * 60) : 0;
   const readTimeH = Math.floor(readTimeMin / 60);
   const readTimeM = readTimeMin % 60;
   const readTimeStr = readTimeH > 0 ? `${readTimeH}h ${readTimeM}m` : `${readTimeM}m`;
+  const year = volumeInfo.publishedDate?.slice(0, 4);
+  const metaBits = [year, pageCount > 0 ? `${pageCount} pages` : null, pageCount > 0 ? `~${readTimeStr} read` : null].filter(Boolean) as string[];
 
-  const descriptionRaw = volumeInfo.description ? stripHtmlTags(volumeInfo.description) : "";
-  const DESC_LIMIT = 600;
-  const descTruncated =
-    descriptionRaw.length > DESC_LIMIT ? descriptionRaw.slice(0, DESC_LIMIT) + "…" : descriptionRaw;
-  const descShown = descExpanded ? descriptionRaw : descTruncated;
+  // Breaks become spaces before tags go, or "Bestseller<br>Winner" reads "BestsellerWinner".
+  const descriptionRaw = volumeInfo.description
+    ? stripHtmlTags(volumeInfo.description.replace(/<br\s*\/?>|<\/p>/gi, " "))
+    : "";
+  const descLong = descriptionRaw.length > 320;
 
-  // Pull quote: first sentence/phrase from description if long enough
-  const pullQuote =
-    descriptionRaw.length > 200
-      ? descriptionRaw.split(/[.!?]/)[0]?.trim().slice(0, 120)
-      : null;
-
-  // Primary action button label
-  const primaryActionLabel = isInBookshelf
-    ? "✓ Finished"
-    : pagesRead > 0
-    ? "Currently Reading"
-    : "+ Mark as Finished";
+  const bookKey = String(book._id || book.bookId || book.id || "");
 
   // Rating/review gate — finishing the book counts on its own, since a book with
   // no known page count can never accumulate logged pages. Mirrors canRateEntry
   // on the backend, which enforces it.
   const canRate = isInBookshelf || pagesRead >= MIN_PAGES_TO_RATE;
 
-  // Active states for segmented buttons
-  const wantActive = isInTBR && !isInBookshelf && pagesRead === 0;
-  const readActive = isInBookshelf;
+  const showProgress = isAuthenticated && pageCount > 0 && !isInBookshelf;
 
-  const activeSegBtnCls =
-    "bg-[#b85c38]/10 border-[#b85c38] text-[#b85c38]";
-  const inactiveSegBtnCls =
-    "bg-card border border-border text-muted-foreground hover:border-border/80 hover:text-foreground";
+  function promptSignup(action: GateAction) {
+    setSignupAction(action);
+    setShowSignupPrompt(true);
+  }
 
-  const TABS = [
-    { id: "description", label: "Description" },
-    { id: "author", label: "Author" },
-    { id: "reviews", label: "Readers" },
-    { id: "highlights", label: "Highlights" },
-    { id: "lists", label: "Lists" },
+  /** Reading is a status of its own; the progress row logs the pages. */
+  function handleReading() {
+    if (shownShelf !== "reading") handleShelf("reading");
+    progressRef.current?.querySelector<HTMLElement>("[role=slider]")?.focus();
+  }
+
+  const shelfOptions = [
+    {
+      label: "Want to read",
+      pressed: shownShelf === "to-read",
+      onClick: () => handleShelf("to-read"),
+      // Logged pages keep a book on Reading, and clearing them would rewrite the
+      // reading log, so that never happens as a side effect of this button.
+      disabled: pagesRead > 0,
+      title: pagesRead > 0 ? "You've logged pages. Set your page back to 0 to move it here." : undefined,
+    },
+    { label: "Reading", pressed: shownShelf === "reading", onClick: handleReading },
+    { label: "Finished", pressed: shownShelf === "read", onClick: () => handleShelf("read") },
   ];
+  const shelfIndex = shelfOptions.findIndex((o) => o.pressed);
+
+  const openAddToList = () => (isAuthenticated ? setShowAddToList(true) : promptSignup("list"));
+  const openShare = () => (isAuthenticated ? setIsShareOpen(true) : promptSignup("share"));
+  const goBack = () => (window.history.length > 1 ? router.back() : router.push("/"));
+
+  const details = (
+    [
+      ["Publisher", volumeInfo.publisher],
+      ["Published", publishedDate],
+      ["Pages", pageCount > 0 ? <span className="cw-num">{pageCount}</span> : null],
+      ["Reading time", pageCount > 0 ? `~${readTimeStr}` : null],
+      ["Language", languageName(volumeInfo.language)],
+      ["Categories", volumeInfo.categories?.slice(0, 3).join(", ")],
+      [
+        "Publisher rating",
+        volumeInfo.averageRating ? <><span className="cw-num">{oneDecimal(volumeInfo.averageRating)}</span> · Google Books</> : null,
+      ],
+    ] as [string, React.ReactNode][]
+  ).filter(([, v]) => !!v);
+  const hasHistogram = social.readers.histogram.some(Boolean);
 
   return (
-
-    <main className="min-h-screen bg-background">
+    <main className="min-h-screen overflow-x-clip bg-background [overflow-anchor:none]">
       {structuredData && (
         <script
           type="application/ld+json"
@@ -1066,939 +955,324 @@ export default function BookDetailPage() {
         />
       )}
 
-      {/* Navigation */}
-      {isMobile ? (
-        <Header minimalMobile={isMobile} />
-      ) : (
-        <>
-          <HomeLayoutHeader />
-        </>
-      )}
+      {header}
 
-      <div className="mt-16">
+      <div className="pt-16">
+        {/* ══ HERO ══ cover-tinted band, cover, title; actions on the paper below */}
+        <div className="cw-wrap">
+          <section
+            className="cw-bk-hero"
+            style={tint ? ({ "--tint": tint.bg, "--on-tint": tint.fg } as React.CSSProperties) : undefined}
+          >
+            <div className="cw-bk-band" aria-hidden />
+            <button type="button" onClick={goBack} className="cw-bk-crumb">
+              <ArrowLeft className="h-[15px] w-[15px]" aria-hidden />
+              Back
+            </button>
 
-        {/* ══════════════════════════════════════════════════════════════
-            DESKTOP HERO  (hidden on mobile)
-        ══════════════════════════════════════════════════════════════ */}
-        <div className="hidden md:block">
-          {/* Gradient halo behind hero */}
-          <div className="absolute inset-x-0 top-16 h-[420px] bg-gradient-to-b from-[#b85c38]/8 via-[#a8893f]/5 to-transparent pointer-events-none" />
+            <div className="cw-bk-cover">
+              <Cover
+                src={coverImage}
+                title={volumeInfo.title}
+                author={primaryAuthor}
+                alt={primaryAuthor ? `${volumeInfo.title} by ${primaryAuthor}` : volumeInfo.title}
+                sizes="250px"
+              />
+            </div>
 
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
-            <div
-              className="grid gap-9 py-9 items-start"
-              style={{ gridTemplateColumns: "220px 1fr 240px" }}
-            >
-              {/* Col 1 — Cover */}
-              <div className="relative w-[220px] flex-shrink-0">
-                <div className="aspect-[2/3] w-full rounded-lg overflow-hidden shadow-[0_24px_56px_rgba(0,0,0,0.2)] hover:-translate-y-1 hover:rotate-[-0.5deg] transition-transform duration-300">
-                  {coverImage ? (
-                    <Image
-                      src={coverImage}
-                      alt={volumeInfo.title}
-                      fill
-                      className="object-cover"
-                      priority
-                      unoptimized
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center bg-muted">
-                      <BookOpen className="size-16 text-muted-foreground" />
-                    </div>
-                  )}
-                </div>
+            <div className="cw-bk-title">
+              {volumeInfo.categories?.[0] && <p className="cw-label">{volumeInfo.categories[0].split(",")[0]}</p>}
+              <h1 className="cw-h1">{volumeInfo.title}</h1>
+              {volumeInfo.subtitle && <p className="cw-lead cw-bk-sub">{volumeInfo.subtitle}</p>}
+              {(authors.length > 0 || metaBits.length > 0) && (
+                <p className="cw-bk-sub text-[17px] leading-normal">
+                  {authors.map((a, i) => (
+                    <React.Fragment key={a}>
+                      {i > 0 && ", "}
+                      <Link href={`/authors/${encodeURIComponent(a)}`}>{a}</Link>
+                    </React.Fragment>
+                  ))}
+                  {authors.length > 0 && metaBits.length > 0 && " · "}
+                  {metaBits.join(" · ")}
+                </p>
+              )}
+              <HeroRating
+                social={social}
+                publisherRating={volumeInfo.averageRating}
+                publisherRatingsCount={volumeInfo.ratingsCount}
+                className="cw-bk-sub"
+              />
+            </div>
 
-              </div>
-
-              {/* Col 2 — Metadata */}
-              <div className="pt-1 min-w-0">
-                {/* Breadcrumbs */}
-                {volumeInfo.categories && volumeInfo.categories.length > 0 && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground mb-3 flex-wrap">
-                    {volumeInfo.categories.slice(0, 3).map((cat, i) => (
-                      <React.Fragment key={cat}>
-                        {i > 0 && <span className="text-muted-foreground/50">·</span>}
-                        <span>{cat}</span>
-                      </React.Fragment>
-                    ))}
-                  </div>
-                )}
-
-                {/* Title */}
-                <h1
-                  className={cn(
-                    playfair.className,
-                    "mt-3 mb-2 leading-[1.02] tracking-[-0.025em] font-extrabold"
-                  )}
-                  style={{ fontSize: "3rem", fontWeight: 800 }}
-                >
-                  {volumeInfo.title}
-                </h1>
-
-                {/* Subtitle */}
-                {volumeInfo.subtitle && (
-                  <p
-                    className={cn(
-                      playfair.className,
-                      "text-xl text-muted-foreground mb-4 max-w-xl"
-                    )}
-                    style={{ fontStyle: "italic" }}
-                  >
-                    {volumeInfo.subtitle}
-                  </p>
-                )}
-
-                {/* Author row */}
-                <div className="flex items-center gap-3 mb-4 flex-wrap">
-                  <span className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-semibold">
-                    Written by
-                  </span>
-                  {Array.from(new Set((volumeInfo.authors ?? [primaryAuthor]).filter(Boolean))).map((author) => (
-                    <Link
-                      key={author}
-                      href={`/authors/${encodeURIComponent(author)}`}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 border border-border rounded-full text-sm font-semibold hover:bg-muted hover:border-border/80 transition-colors"
+            <div className="cw-bk-actions">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="cw-seg w-[400px] max-w-full" role="group" aria-label="Your shelf">
+                  <span
+                    className="cw-seg-ind"
+                    style={{
+                      width: "calc((100% - 8px) / 3)",
+                      transform: `translateX(${Math.max(shelfIndex, 0) * 100}%)`,
+                      opacity: shelfIndex < 0 ? 0 : 1,
+                    }}
+                  />
+                  {shelfOptions.map((o) => (
+                    <button
+                      key={o.label}
+                      type="button"
+                      aria-pressed={o.pressed}
+                      onClick={o.onClick}
+                      disabled={o.disabled}
+                      title={o.title}
                     >
-                      <div
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[0.625rem] font-bold flex-shrink-0"
-                        style={{ background: authorGradient(author) }}
-                      >
-                        {getInitials(author)}
-                      </div>
-                      {author}
-                    </Link>
+                      {o.label}
+                    </button>
                   ))}
                 </div>
-
-                {/* Pub row */}
-                <div className="flex items-center gap-3 flex-wrap text-sm text-muted-foreground">
-                  {volumeInfo.publisher && (
-                    <span>
-                      <strong className="text-foreground font-semibold">{volumeInfo.publisher}</strong>
-                    </span>
-                  )}
-                  {publishedDate && (
-                    <>
-                      <span className="text-muted-foreground/40">·</span>
-                      <span>{publishedDate}</span>
-                    </>
-                  )}
-                  {pageCount > 0 && (
-                    <>
-                      <span className="text-muted-foreground/40">·</span>
-                      <span>{pageCount} pages</span>
-                    </>
-                  )}
-                  {readTimeStr && pageCount > 0 && (
-                    <>
-                      <span className="text-muted-foreground/40">·</span>
-                      <span>~{readTimeStr} read</span>
-                    </>
-                  )}
-                  {volumeInfo.language && (
-                    <>
-                      <span className="text-muted-foreground/40">·</span>
-                      <span>{volumeInfo.language.toUpperCase()}</span>
-                    </>
-                  )}
-                </div>
+                <button type="button" onClick={openAddToList} className="cw-btn cw-btn-line">
+                  <ListPlus className="h-[15px] w-[15px]" aria-hidden />
+                  Add to list
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLike}
+                  aria-pressed={isLiked}
+                  aria-label={isLiked ? "Unlike" : "Like"}
+                  className="cw-btn cw-btn-line cw-btn-icon"
+                >
+                  <Heart className={cn("h-[18px] w-[18px]", isLiked && "fill-current")} />
+                </button>
+                <button type="button" onClick={openShare} aria-label="Send to a friend" className="cw-btn cw-btn-line cw-btn-icon">
+                  <Send className="h-[18px] w-[18px]" />
+                </button>
+                <button type="button" onClick={handleCopyLink} aria-label="Copy link" className="cw-btn cw-btn-line cw-btn-icon">
+                  <Share className="h-[18px] w-[18px]" />
+                </button>
               </div>
 
-              {/* Col 3 — Action Rail */}
-              <div className="sticky top-20 flex flex-col gap-3">
-                {/* Card 1: Primary actions */}
-                <div className="bg-card border border-border rounded-2xl p-4">
-                  {/* Primary button */}
-                  <button
-                    onClick={() => {
-                      if (!isAuthenticated) {
-                        setSignupAction("bookshelf");
-                        setShowSignupPrompt(true);
-                        return;
-                      }
-                      handleBookshelf();
-                    }}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-bold bg-foreground text-background hover:opacity-90 transition mb-2"
-                  >
-                    {primaryActionLabel}
-                  </button>
-
-                  {/* Segmented 2-button grid */}
-                  <div className="grid grid-cols-2 gap-1.5 mt-2">
-                    <button
-                      onClick={handleTBR}
-                      className={cn(
-                        "flex flex-col items-center gap-1 py-2.5 rounded-lg text-[0.625rem] font-semibold transition-all border",
-                        wantActive ? activeSegBtnCls : inactiveSegBtnCls
-                      )}
-                    >
-                      <BookmarkPlus className="h-4 w-4" />
-                      TBR
-                    </button>
-                    <button
-                      onClick={handleBookshelf}
-                      className={cn(
-                        "flex flex-col items-center gap-1 py-2.5 rounded-lg text-[0.625rem] font-semibold transition-all border",
-                        readActive ? activeSegBtnCls : inactiveSegBtnCls
-                      )}
-                    >
-                      <BookMarked className="h-4 w-4" />
-                      Read
-                    </button>
-                  </div>
-
-                  {/* Rating row */}
-                  <div className="pt-3 border-t border-border mt-3">
-                    <span className="text-xs text-muted-foreground uppercase tracking-wide font-semibold block mb-2">
-                      Your rating
-                    </span>
-                    <StarRating
-                      bookId={String(book?._id || book?.bookId || book?.id || "")}
-                      username={isAuthenticated ? (user?.username ?? null) : null}
-                      currentUserId={user?.id}
-                      readOnly={!isAuthenticated}
-                      canRate={canRate}
-                        />
-                  </div>
-
-                  {/* Like / List / Share row */}
-                  <div className="flex items-center gap-0 pt-2">
-                    <button
-                      onClick={handleLike}
-                      className={cn(
-                        "flex-1 flex items-center justify-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide py-2 rounded-lg hover:text-foreground transition",
-                        isLiked ? "text-red-500" : "text-muted-foreground"
-                      )}
-                    >
-                      <Heart
-                        className={cn("h-3.5 w-3.5", isLiked && "fill-current")}
-                      />
-                      Like
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (!isAuthenticated) {
-                          setSignupAction("general");
-                          setShowSignupPrompt(true);
-                          return;
-                        }
-                        setShowAddToList(true);
-                      }}
-                      className="flex-1 flex items-center justify-center gap-1.5 text-[0.6875rem] font-semibold text-muted-foreground uppercase tracking-wide py-2 rounded-lg hover:text-foreground transition"
-                    >
-                      + List
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (!isAuthenticated) {
-                          setSignupAction("general");
-                          setShowSignupPrompt(true);
-                          return;
-                        }
-                        setIsShareOpen(true);
-                      }}
-                      className="flex-1 flex items-center justify-center gap-1.5 text-[0.6875rem] font-semibold text-muted-foreground uppercase tracking-wide py-2 rounded-lg hover:text-foreground transition"
-                    >
-                      <Share2 className="h-3.5 w-3.5" />
-                      Share
-                    </button>
-                  </div>
-                </div>
-
-                {/* Card 2: Progress */}
-                {isAuthenticated && pageCount > 0 && (
-                  <ProgressCard
+              {showProgress && (
+                <div ref={progressRef} className="cw-fadeUp">
+                  <ProgressRow
                     pageCount={pageCount}
                     pagesRead={pagesRead}
                     onProgressChange={handleProgressChange}
-                    playfairClassName={playfair.className}
+                    xp={pageCount * 2}
                   />
-                )}
-
-                {/* Card 3: XP chip */}
-                {isAuthenticated && !isInBookshelf && pageCount > 0 && (
-                  <div className="flex items-center gap-2 px-3 py-2.5 bg-[#a8893f]/10 border border-[#a8893f] rounded-xl text-xs font-semibold text-[#a8893f]">
-                    <span className="text-sm">✦</span>
-                    <span>Complete this book to earn</span>
-                    <strong className="ml-auto font-mono">+{pageCount * 2} XP</strong>
-                  </div>
-                )}
-
-                {/* Diary button */}
-                {isAuthenticated && (
-                  <button
-                    onClick={() => setShowDiaryEditor(true)}
-                    className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-border text-sm text-muted-foreground hover:text-foreground hover:border-border/80 transition"
-                  >
-                    <NotebookPen className="h-3.5 w-3.5" />
-                    {existingDiaryContent ? "✏️ Edit your notes" : "Write about it"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* ── WHY YOU'LL LIKE THIS ── the same sentence the home feed
-              would put under this book, so every surface says one thing. */}
-          {fit?.reason && (
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mb-4">
-              <div className="rounded-2xl border border-border bg-card px-5 py-4">
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                  Why you&rsquo;ll like this
-                </p>
-                <p className={cn(playfair.className, "mt-1 text-lg leading-snug text-foreground")}>{fit.reason}</p>
-                {fit.confidence && (
-                  <p className="mt-1 text-xs italic text-muted-foreground">{fit.confidence}</p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ── STATS STRIP ── */}
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-0 mb-8">
-            <div className="bg-card border border-border rounded-2xl grid grid-cols-4">
-              {/* Cell 1: rating — Paperboxd's own once we have ratings, the
-                  publisher's (labelled) until then. Histogram is real counts. */}
-              <div className="px-5 py-4">
-                <ReaderRating
-                  social={social}
-                  publisherRating={volumeInfo.averageRating}
-                  publisherRatingsCount={volumeInfo.ratingsCount}
-                  serifClass={playfair.className}
-                />
-              </div>
-
-              {/* Cell 2: Pages */}
-              <div className="px-5 py-4 border-l border-border">
-                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-semibold mb-2">
-                  Pages
-                </div>
-                <div className={cn(playfair.className, "text-[1.75rem] font-extrabold leading-none tracking-tight")}>
-                  {pageCount > 0 ? pageCount : "—"}
-                </div>
-                <div
-                  className={cn(playfair.className, "text-[0.6875rem] text-muted-foreground mt-1")}
-                  style={{ fontStyle: "italic" }}
-                >
-                  {pageCount > 0 ? `~${readTimeStr} read` : "Unknown length"}
-                </div>
-              </div>
-
-              {/* Cell 3: Publisher */}
-              <div className="px-5 py-4 border-l border-border">
-                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-semibold mb-2">
-                  Publisher
-                </div>
-                <div className={cn(playfair.className, "text-[1.125rem] font-extrabold leading-tight tracking-tight truncate")}>
-                  {volumeInfo.publisher ?? "—"}
-                </div>
-                <div
-                  className={cn(playfair.className, "text-[0.6875rem] text-muted-foreground mt-1")}
-                  style={{ fontStyle: "italic" }}
-                >
-                  {[volumeInfo.language?.toUpperCase(), publishedDate].filter(Boolean).join(" · ") || "—"}
-                </div>
-              </div>
-
-              {/* Cell 4: Genre */}
-              <div className="px-5 py-4 border-l border-border">
-                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-semibold mb-2">
-                  Genre
-                </div>
-                <div className={cn(playfair.className, "text-[1.125rem] font-extrabold leading-tight tracking-tight")}>
-                  {volumeInfo.categories?.[0] ?? "—"}
-                </div>
-                {volumeInfo.categories?.[1] && (
-                  <div
-                    className={cn(playfair.className, "text-[0.6875rem] text-muted-foreground mt-1")}
-                    style={{ fontStyle: "italic" }}
-                  >
-                    {volumeInfo.categories[1]}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ══════════════════════════════════════════════════════════════
-            MOBILE HERO  (hidden on desktop)
-        ══════════════════════════════════════════════════════════════ */}
-        <div className="md:hidden">
-          <div className="bg-gradient-to-b from-[#b85c38]/10 to-transparent pb-4 px-4 pt-6">
-            {/* Cover centered */}
-            <div className="flex justify-center mb-4">
-              <div className="relative w-[140px] aspect-[2/3] rounded-lg overflow-hidden shadow-[0_16px_40px_rgba(0,0,0,0.2)]">
-                {coverImage ? (
-                  <Image
-                    src={coverImage}
-                    alt={volumeInfo.title}
-                    fill
-                    className="object-cover"
-                    priority
-                    unoptimized
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center bg-muted">
-                    <BookOpen className="size-10 text-muted-foreground" />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Title */}
-            <h1
-              className={cn(playfair.className, "text-center font-extrabold leading-tight tracking-tight")}
-              style={{ fontSize: "1.625rem", fontWeight: 800 }}
-            >
-              {volumeInfo.title}
-            </h1>
-
-            {/* Subtitle */}
-            {volumeInfo.subtitle && (
-              <p
-                className={cn(playfair.className, "text-center text-sm text-muted-foreground mt-1.5")}
-                style={{ fontStyle: "italic" }}
-              >
-                {volumeInfo.subtitle}
-              </p>
-            )}
-
-            {/* Author */}
-            {primaryAuthor && (
-              <p className="text-center text-sm text-muted-foreground mt-2">
-                by{" "}
-                <Link
-                  href={`/authors/${encodeURIComponent(primaryAuthor)}`}
-                  className="text-foreground font-semibold hover:underline underline-offset-2"
-                >
-                  {primaryAuthor}
-                </Link>
-                {(volumeInfo.authors?.length ?? 0) > 1 && (
-                  <span> et al.</span>
-                )}
-              </p>
-            )}
-
-            {/* 3-stat row. The middle cell used to print Google's ratings
-                count under a "Reading" label — a number of strangers rendered
-                as Paperboxd activity. Both stats are ours now. */}
-            <div className="flex justify-center gap-8 py-4 border-y border-border mt-4">
-              <div className="text-center">
-                <div className={cn(playfair.className, "text-[1.125rem] font-extrabold")}>
-                  {(() => {
-                    const r = social.readers.rating ?? volumeInfo.averageRating;
-                    return r != null ? (Math.round(r * 10) / 10).toFixed(1) : "—";
-                  })()}
-                </div>
-                <div className="text-[0.5625rem] uppercase tracking-[0.1em] text-muted-foreground font-semibold">
-                  {social.readers.rating != null ? "★ Paperboxd" : "★ Publisher"}
-                </div>
-              </div>
-              <div className="text-center">
-                <div className={cn(playfair.className, "text-[1.125rem] font-extrabold")}>
-                  {social.readers.reads > 0 ? social.readers.reads : "—"}
-                </div>
-                <div className="text-[0.5625rem] uppercase tracking-[0.1em] text-muted-foreground font-semibold">
-                  Finished
-                </div>
-              </div>
-              <div className="text-center">
-                {/* The conversation beats the page count once there is one. */}
-                <div className={cn(playfair.className, "text-[1.125rem] font-extrabold")}>
-                  {social.thoughtsCount > 0 ? social.thoughtsCount : pageCount > 0 ? pageCount : "—"}
-                </div>
-                <div className="text-[0.5625rem] uppercase tracking-[0.1em] text-muted-foreground font-semibold">
-                  {social.thoughtsCount > 0 ? "Thoughts" : "Pages"}
-                </div>
-              </div>
-            </div>
-
-            {/* Progress (mobile inline) */}
-            {isAuthenticated && pageCount > 0 && (
-              <div className="mt-4">
-                <ReadingProgress
-                  totalPages={pageCount}
-                  pagesRead={pagesRead}
-                  onProgressChange={handleProgressChange}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ══════════════════════════════════════════════════════════════
-            BODY
-        ══════════════════════════════════════════════════════════════ */}
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-28 md:pb-12">
-          <div className="grid gap-9 md:grid-cols-[1fr_240px]">
-
-            {/* Left main */}
-            <div className="min-w-0">
-              {/* Tabs bar */}
-              <div className="flex border-b border-border mb-6 overflow-x-auto gap-0" style={{ scrollbarWidth: "none" }}>
-                {TABS.map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={cn(
-                      "px-4 py-3 text-sm whitespace-nowrap flex items-center gap-1.5 transition-colors border-b-2",
-                      activeTab === tab.id
-                        ? "border-foreground text-foreground font-semibold"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Description tab */}
-              {activeTab === "description" && (
-                <div className="mb-8">
-                  <div className="mb-6">
-                    <h2
-                      className={cn(playfair.className, "text-[1.25rem] font-bold mb-3 tracking-tight")}
-                    >
-                      About this book
-                    </h2>
-
-                    {descriptionRaw ? (
-                      <>
-                        <p
-                          className={cn(playfair.className, "text-base leading-relaxed text-muted-foreground")}
-                          style={{
-                            maxWidth: 680,
-                          }}
-                        >
-                          {descShown}
-                        </p>
-                        {descriptionRaw.length > DESC_LIMIT && (
-                          <button
-                            onClick={() => setDescExpanded((v) => !v)}
-                            className="mt-2 text-sm text-[#b85c38] font-semibold"
-                          >
-                            {descExpanded ? "Show less ↑" : "Read more ↓"}
-                          </button>
-                        )}
-
-                        {/* Pull quote */}
-                        {pullQuote && (
-                          <div
-                            className={cn(
-                              playfair.className,
-                              "border-l-4 border-[#b85c38] pl-5 py-1 my-6 text-lg text-foreground"
-                            )}
-                            style={{ fontStyle: "italic", maxWidth: 600 }}
-                          >
-                            &ldquo;{pullQuote}&rdquo;
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <p className="text-sm text-muted-foreground italic">No description available.</p>
-                    )}
-
-                    {/* Stat row */}
-                    <div className="flex gap-5 pt-4 border-t border-border text-xs text-muted-foreground mt-6 flex-wrap">
-                      {pageCount > 0 && (
-                        <span>
-                          Reading time · <strong className="text-foreground font-mono">~{readTimeStr}</strong>
-                        </span>
-                      )}
-                      {volumeInfo.language && (
-                        <span>
-                          Language · <strong className="text-foreground">{volumeInfo.language.toUpperCase()}</strong>
-                        </span>
-                      )}
-                      {volumeInfo.publisher && (
-                        <span>
-                          Publisher · <strong className="text-foreground">{volumeInfo.publisher}</strong>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Facts grid */}
-                  <div className="grid grid-cols-3 gap-0 border border-border rounded-xl overflow-hidden bg-card">
-                    {[
-                      { label: "Published", value: publishedDate ?? "—" },
-                      { label: "Publisher", value: volumeInfo.publisher ?? "—" },
-                      { label: "Pages", value: pageCount > 0 ? String(pageCount) : "—" },
-                      social.thoughtsCount > 0
-                        ? { label: "Reader thoughts", value: String(social.thoughtsCount) }
-                        : { label: "Language", value: volumeInfo.language?.toUpperCase() ?? "—" },
-                      {
-                        label: "Categories",
-                        value: volumeInfo.categories?.slice(0, 2).join(", ") ?? "—",
-                      },
-                      social.readers.rating != null
-                        ? {
-                            label: "Paperboxd",
-                            value: `${(Math.round(social.readers.rating * 10) / 10).toFixed(1)} / 5`,
-                          }
-                        : {
-                            label: "Publisher rating",
-                            value: volumeInfo.averageRating
-                              ? `${(Math.round(volumeInfo.averageRating * 10) / 10).toFixed(1)} / 5`
-                              : "—",
-                          },
-                    ].map((fact, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          "px-4 py-3",
-                          i % 3 !== 2 && "border-r border-border",
-                          i < 3 && "border-b border-border"
-                        )}
-                      >
-                        <div className="text-[0.625rem] uppercase tracking-[0.1em] text-muted-foreground font-semibold mb-1">
-                          {fact.label}
-                        </div>
-                        <div className="text-sm font-semibold text-foreground truncate">
-                          {fact.value}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Author books carousel (on desktop, shown in body) */}
-                  {authorBooks.length > 0 && primaryAuthor && (
-                    <div className="mt-10">
-                      <BookCarousel
-                        title={`More from ${primaryAuthor}`}
-                        subtitle="Other books by this author"
-                        books={authorBooks}
-                      />
-                    </div>
-                  )}
-
-                  {/* Similar books carousel */}
-                  {similarBooks.length > 0 && (
-                    <div className="mt-10">
-                      <BookCarousel
-                        title={`Similar to ${volumeInfo.title}`}
-                        subtitle="Books you might also enjoy"
-                        books={similarBooks}
-                      />
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Author tab */}
-              {activeTab === "author" && (
-                <div className="mb-8">
-                  {(volumeInfo.authors?.length ?? 0) > 0 ? (
-                    <div className="space-y-8">
-                      {volumeInfo.authors!.map((author) => {
-                        const bio = authorBios[author];
-                        const bookCount = author === primaryAuthor ? authorBooks.length : 0;
-                        const extract = bio?.extract ?? "";
-                        const EXTRACT_LIMIT = 500;
-                        const isExpanded = expandedBios.has(author);
-                        const canToggle = extract.length > EXTRACT_LIMIT;
-                        const shownExtract = isExpanded || !canToggle
-                          ? extract
-                          : extract.slice(0, EXTRACT_LIMIT).trimEnd() + "…";
-                        const toggleExtract = () => {
-                          setExpandedBios((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(author)) next.delete(author);
-                            else next.add(author);
-                            return next;
-                          });
-                        };
-                        return (
-                        <div key={author} className="flex items-start gap-4">
-                          {bio?.found && bio.photo_url ? (
-                            <div className="relative w-20 h-20 rounded-full overflow-hidden bg-muted flex-shrink-0">
-                              <Image
-                                src={bio.photo_url}
-                                alt={author}
-                                fill
-                                sizes="80px"
-                                className="object-cover"
-                                unoptimized
-                              />
-                            </div>
-                          ) : (
-                            <div
-                              className="w-20 h-20 rounded-full flex items-center justify-center text-white font-bold text-xl flex-shrink-0"
-                              style={{ background: authorGradient(author) }}
-                            >
-                              {getInitials(author)}
-                            </div>
-                          )}
-                          <div className="flex-1 min-w-0">
-                            <h3 className={cn(playfair.className, "text-xl font-bold mb-1")}>
-                              {author}
-                            </h3>
-                            {bio?.description && (
-                              <p className="text-xs uppercase tracking-wide text-muted-foreground mb-2">
-                                {bio.description}
-                              </p>
-                            )}
-                            {extract ? (
-                              <p className="text-sm text-foreground/90 leading-relaxed mb-3 whitespace-pre-line">
-                                {shownExtract}
-                                {canToggle && (
-                                  <button
-                                    type="button"
-                                    onClick={toggleExtract}
-                                    className="ml-2 text-[#b85c38] font-semibold hover:underline"
-                                  >
-                                    {isExpanded ? "Show less" : "Read more"}
-                                  </button>
-                                )}
-                              </p>
-                            ) : (
-                              <p className="text-sm text-muted-foreground mb-3">
-                                {bookCount > 0
-                                  ? `${bookCount} book${bookCount !== 1 ? "s" : ""} in PaperBoxd.`
-                                  : `No bio available yet.`}
-                              </p>
-                            )}
-                            <div className="flex items-center gap-4 text-sm">
-                              <a
-                                href={`/authors/${encodeURIComponent(author)}`}
-                                className="text-[#b85c38] font-semibold hover:underline"
-                              >
-                                View all books →
-                              </a>
-                              {bio?.wikipedia_url && (
-                                <a
-                                  href={bio.wikipedia_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-muted-foreground hover:text-foreground hover:underline"
-                                >
-                                  Wikipedia ↗
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        );
-                      })}
-                    </div>
+              <div id="your-rating" className="flex scroll-mt-28 flex-wrap items-start gap-x-3 gap-y-1">
+                <span className="flex h-11 items-center text-[13.5px] text-muted-foreground">Your rating</span>
+                <div className="min-w-[240px] max-w-[520px] flex-1">
+                  {isAuthenticated ? (
+                    <StarRating bookId={bookKey} username={user?.username ?? null} currentUserId={user?.id} canRate={canRate} />
                   ) : (
-                    <p className="text-sm text-muted-foreground italic">No author information available.</p>
+                    <button type="button" onClick={() => promptSignup("rate")} aria-label="Rate this book" className="-ml-[7px] flex items-center">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <span key={s} className="grid h-11 w-11 place-items-center">
+                          <Star className="h-[30px] w-[30px] fill-surface-3 text-surface-3" />
+                        </span>
+                      ))}
+                    </button>
                   )}
                 </div>
-              )}
+              </div>
 
-              {/* Reviews tab */}
-              {activeTab === "reviews" && (
-                <ReviewsList
-                  bookId={String(book?._id || book?.bookId || book?.id || "")}
-                  currentUserId={user?.id}
-                  currentUsername={user?.username}
-                />
-              )}
+              <ProofStrip social={social} />
 
-              {activeTab === "lists" && (
-                <BookLists social={social} loaded={socialLoaded} serifClass={playfair.className} />
-              )}
-
-              {activeTab === "highlights" && (
-                <div className="mb-8 flex items-center justify-center py-16">
-                  <div className="text-center">
-                    <p
-                      className={cn(playfair.className, "text-lg text-muted-foreground")}
-                      style={{ fontStyle: "italic" }}
-                    >
-                      Coming soon
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Highlighted passages will appear here.
-                    </p>
-                  </div>
+              {/* Why you'll like this: the same sentence the home feed would
+                  put under this book, so every surface says one thing. */}
+              {fit?.reason && (
+                <div className="cw-card max-w-[640px] px-5 py-4">
+                  <p className="cw-label">Why you’ll like this</p>
+                  <p className="mt-1 text-[17px] leading-snug tracking-[-0.01em]">{fit.reason}</p>
+                  {fit.confidence && <p className="mt-1 text-[13px] text-muted-foreground">{fit.confidence}</p>}
                 </div>
               )}
             </div>
+          </section>
+        </div>
 
-            {/* Right sidebar */}
-            <div className="flex flex-col gap-4">
-
-              {/* Social proof — both blocks hide themselves when the numbers
-                  do not support a claim. */}
-              <FriendsProof social={social} />
-              <ShelfActivity social={social} />
-
-              <ReadNowSection links={book?.read_links} slug={slug} />
-
-              {/* Mobile: progress card */}
-              {isAuthenticated && pageCount > 0 && (
-                <div className="md:hidden bg-card border border-border rounded-2xl p-4">
-                  <ReadingProgress
-                    totalPages={pageCount}
-                    pagesRead={pagesRead}
-                    onProgressChange={handleProgressChange}
-                  />
-                </div>
+        {/* ══ BODY ══ main column + details aside, then shelves */}
+        <div className="cw-wrap pt-14 pb-32 md:pb-24">
+          <div className="flex flex-wrap items-start gap-10">
+            <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-12">
+              {descriptionRaw && (
+                <section className="flex flex-col gap-4">
+                  <h2 className="cw-h2">About</h2>
+                  <p className={cn("cw-lead max-w-[68ch]", descLong && !descExpanded && "cw-clamp3")}>
+                    {descriptionRaw}
+                  </p>
+                  {descLong && (
+                    <button type="button" onClick={() => setDescExpanded((v) => !v)} className="cw-link self-start">
+                      {descExpanded ? "Show less" : "Read more"}
+                    </button>
+                  )}
+                </section>
               )}
 
-              {/* Mobile: rating card */}
-              <div className="md:hidden bg-card border border-border rounded-2xl p-4">
-                <span className="text-xs text-muted-foreground uppercase tracking-wide font-semibold block mb-2">
-                  Your rating
-                </span>
-                <StarRating
-                  bookId={String(book?._id || book?.bookId || book?.id || "")}
-                  username={isAuthenticated ? (user?.username ?? null) : null}
-                  currentUserId={user?.id}
-                  readOnly={!isAuthenticated}
-                  canRate={canRate}
-                />
-              </div>
+              <ReviewsList
+                bookId={bookKey}
+                currentUserId={user?.id}
+                currentUsername={user?.username}
+                onWrite={isAuthenticated ? () => setShowDiaryEditor(true) : () => promptSignup("write")}
+                writeLabel={existingDiaryContent ? "Edit your note" : undefined}
+              />
 
-              {/* Similar books */}
-              {similarBooks.length > 0 && (
-                <div className="bg-card border border-border rounded-xl p-4">
-                  <div className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-bold mb-3">
-                    Readers also enjoyed
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    {similarBooks.slice(0, 5).map((sb, i) => {
-                      const sbCover =
-                        (sb as unknown as { volumeInfo?: { imageLinks?: { thumbnail?: string } } })
-                          .volumeInfo?.imageLinks?.thumbnail ?? "";
-                      const sbTitle =
-                        (sb as unknown as { volumeInfo?: { title?: string } }).volumeInfo?.title ??
-                        (sb as unknown as { title?: string }).title ??
-                        "Untitled";
-                      const sbAuthor =
-                        (sb as unknown as { volumeInfo?: { authors?: string[] } }).volumeInfo?.authors?.[0] ??
-                        (sb as unknown as { author?: string }).author ??
-                        "";
-                      return (
-                        <div key={i} className="flex gap-3 items-center p-2 rounded-lg hover:bg-muted cursor-pointer transition-colors">
-                          {sbCover ? (
-                            <div className="relative w-9 h-[52px] flex-shrink-0 rounded overflow-hidden">
-                              <Image
-                                src={sbCover}
-                                alt={sbTitle}
-                                fill
-                                className="object-cover"
-                                unoptimized
-                              />
-                            </div>
+              <BookLists social={social} loaded={socialLoaded} />
+
+              {authors.length > 0 && (
+                <section className="flex flex-col gap-6">
+                  <h2 className="cw-h2">{authors.length > 1 ? "About the authors" : "About the author"}</h2>
+                  {authors.map((author) => {
+                    const bio = authorBios[author];
+                    const bookCount = author === primaryAuthor ? authorBooks.length : 0;
+                    const extract = bio?.extract ?? "";
+                    const EXTRACT_LIMIT = 500;
+                    const isExpanded = expandedBios.has(author);
+                    const canToggle = extract.length > EXTRACT_LIMIT;
+                    const shownExtract =
+                      isExpanded || !canToggle ? extract : extract.slice(0, EXTRACT_LIMIT).trimEnd() + "…";
+                    const toggleExtract = () =>
+                      setExpandedBios((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(author)) next.delete(author);
+                        else next.add(author);
+                        return next;
+                      });
+                    return (
+                      <div key={author} className="flex items-start gap-4">
+                        {bio?.found && bio.photo_url ? (
+                          <span className="cw-av !h-16 !w-16">
+                            <Image src={bio.photo_url} alt="" width={64} height={64} unoptimized />
+                          </span>
+                        ) : (
+                          <span className="cw-av !h-16 !w-16 text-xl" style={{ background: avatarBg(author) }}>
+                            {getInitials(author)}
+                          </span>
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                          <h3 className="cw-h3">{author}</h3>
+                          {bio?.description && <p className="cw-label">{bio.description}</p>}
+                          {extract ? (
+                            <p className="cw-body whitespace-pre-line">
+                              {shownExtract}
+                              {canToggle && (
+                                <button
+                                  type="button"
+                                  onClick={toggleExtract}
+                                  className="ml-2 font-medium underline underline-offset-[3px]"
+                                >
+                                  {isExpanded ? "Show less" : "Read more"}
+                                </button>
+                              )}
+                            </p>
                           ) : (
-                            <div
-                              className="w-9 h-[52px] rounded flex-shrink-0"
-                              style={{ background: authorGradient(sbTitle) }}
-                            />
+                            <p className="text-sm text-muted-foreground">
+                              {bookCount > 0
+                                ? `${bookCount} book${bookCount !== 1 ? "s" : ""} on Paperboxd.`
+                                : "No bio available yet."}
+                            </p>
                           )}
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-semibold truncate">{sbTitle}</div>
-                            {sbAuthor && (
-                              <div className="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
-                                {sbAuthor}
-                              </div>
+                          <div className="mt-1 flex flex-wrap gap-5">
+                            <Link href={`/authors/${encodeURIComponent(author)}`} className="cw-link">
+                              Author page <ArrowRight className="h-[15px] w-[15px]" aria-hidden />
+                            </Link>
+                            {bio?.wikipedia_url && (
+                              <a href={bio.wikipedia_url} target="_blank" rel="noopener noreferrer" className="cw-link">
+                                Wikipedia <ArrowUpRight className="h-[15px] w-[15px]" aria-hidden />
+                              </a>
                             )}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Author card */}
-              {primaryAuthor && (
-                <div className="bg-card border border-border rounded-xl p-4">
-                  <div className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground font-bold mb-3">
-                    From the author
-                  </div>
-                  <div className="flex items-center gap-3 mb-3">
-                    <div
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
-                      style={{ background: authorGradient(primaryAuthor) }}
-                    >
-                      {getInitials(primaryAuthor)}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-sm">{primaryAuthor}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {authorBooks.length > 0
-                          ? `${authorBooks.length} book${authorBooks.length !== 1 ? "s" : ""} in our library`
-                          : "Author"}
                       </div>
-                    </div>
-                  </div>
-                  <p
-                    className={cn(playfair.className, "text-xs text-muted-foreground leading-relaxed mb-3")}
-                    style={{ fontStyle: "italic" }}
-                  >
-                    Explore more works by this author.
-                  </p>
-                  <a
-                    href={`/authors/${encodeURIComponent(primaryAuthor)}`}
-                    className="text-xs text-[#b85c38] font-semibold"
-                  >
-                    View all books →
-                  </a>
-                </div>
+                    );
+                  })}
+                </section>
               )}
             </div>
+
+            <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-6">
+              {(details.length > 0 || hasHistogram) && (
+                <section className="cw-card p-[22px]">
+                  <h2 className="cw-h3 mb-3.5">Details</h2>
+                  {details.length > 0 && (
+                    <dl className="cw-dl">
+                      {details.map(([k, v]) => (
+                        <React.Fragment key={k}>
+                          <dt>{k}</dt>
+                          <dd>{v}</dd>
+                        </React.Fragment>
+                      ))}
+                    </dl>
+                  )}
+                  {hasHistogram && (
+                    <div className={cn("flex flex-col gap-2", details.length > 0 && "mt-5 border-t border-border pt-4")}>
+                      <span className="cw-label">Paperboxd ratings</span>
+                      <RatingBars social={social} />
+                    </div>
+                  )}
+                </section>
+              )}
+              <ReadNowSection links={book.read_links} slug={slug} />
+              <section className="cw-panel flex flex-col gap-2 p-[22px]">
+                <span className="cw-label">Your highlights</span>
+                <p className="text-[13.5px] text-muted-foreground">Coming soon. Passages you highlight will collect here.</p>
+              </section>
+            </aside>
           </div>
+
+          {authorBooks.length > 0 && primaryAuthor && (
+            <BookCarousel className="pt-14" title="More by the author" subtitle={primaryAuthor} books={authorBooks} />
+          )}
+          {similarBooks.length > 0 && (
+            <BookCarousel className="pt-14" title="More like this" subtitle={`Similar to ${volumeInfo.title}`} books={similarBooks} />
+          )}
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════
-          MOBILE STICKY BOTTOM BAR
-      ══════════════════════════════════════════════════════════════ */}
-      <div className="fixed bottom-0 left-0 right-0 md:hidden z-50 flex items-center gap-2 px-4 py-3 pb-7 bg-background/95 backdrop-blur border-t border-border">
+      {/* ══ MOBILE ACTION BAR ══ signed out only: signed in, the mobile dock owns
+          the bottom edge and the hero's shelf control covers these actions. */}
+      {!isAuthenticated && (
+      <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-2 border-t border-border bg-background/90 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] backdrop-blur-xl md:hidden">
         <button
+          type="button"
           onClick={handleLike}
-          className={cn(
-            "w-10 h-10 flex items-center justify-center border border-border rounded-xl transition",
-            isLiked ? "bg-red-500/10 border-red-500 text-red-500" : "text-muted-foreground hover:text-foreground"
-          )}
+          aria-pressed={isLiked}
+          aria-label={isLiked ? "Unlike" : "Like"}
+          className="cw-btn cw-btn-line cw-btn-icon"
         >
           <Heart className={cn("h-5 w-5", isLiked && "fill-current")} />
         </button>
-        <button
-          onClick={() => {
-            if (!isAuthenticated) {
-              setSignupAction("bookshelf");
-              setShowSignupPrompt(true);
-              return;
-            }
-            handleBookshelf();
-          }}
-          className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-foreground text-background rounded-xl text-sm font-bold hover:opacity-90 transition"
-        >
-          {isInBookshelf ? "✓ Read" : "+ Mark as Finished"}
+        <button type="button" onClick={() => handleShelf("read")} className="cw-btn cw-btn-ink flex-1">
+          {isInBookshelf ? (
+            <>
+              <Check className="h-4 w-4" aria-hidden /> Finished
+            </>
+          ) : (
+            "Mark as finished"
+          )}
         </button>
         <button
-          className="w-10 h-10 flex items-center justify-center border border-border rounded-xl text-muted-foreground hover:text-foreground transition"
+          type="button"
+          onClick={() => promptSignup("rate")}
+          aria-label="Rate it"
+          className="cw-btn cw-btn-line cw-btn-icon"
         >
           <Star className="h-5 w-5" />
         </button>
-        <button
-          onClick={() => {
-            if (!isAuthenticated) {
-              setSignupAction("general");
-              setShowSignupPrompt(true);
-              return;
-            }
-            setIsShareOpen(true);
-          }}
-          className="w-10 h-10 flex items-center justify-center border border-border rounded-xl text-muted-foreground hover:text-foreground transition"
-        >
-          <Share2 className="h-5 w-5" />
+        <button type="button" onClick={openShare} aria-label="Send to a friend" className="cw-btn cw-btn-line cw-btn-icon">
+          <Send className="h-5 w-5" />
         </button>
       </div>
+      )}
 
-      {/* ══════════════════════════════════════════════════════════════
-          DIALOGS
-      ══════════════════════════════════════════════════════════════ */}
-      <SignupPromptDialog
+      {/* ══ DIALOGS ══ */}
+      <SignupGate
         open={showSignupPrompt}
         onOpenChange={setShowSignupPrompt}
         action={signupAction}
+        book={{ title: volumeInfo.title, cover: coverImage }}
+        tint={tint?.bg}
       />
 
       {book && user?.username && (
@@ -2006,8 +1280,12 @@ export default function BookDetailPage() {
         <FinishDialog
           open={showFinish}
           onOpenChange={setShowFinish}
-          bookId={String(book._id || book.bookId || book.id || "")}
+          bookId={bookKey}
           bookTitle={book.volumeInfo.title}
+          bookAuthor={primaryAuthor}
+          bookCover={coverImage}
+          startedAt={startedAt}
+          pageCount={pageCount}
           username={user?.username ?? null}
           userId={user?.id}
           canRate={canRate}
@@ -2017,7 +1295,6 @@ export default function BookDetailPage() {
             return { id: String(b.id || b._id || ""), title: b.volumeInfo?.title ?? b.title ?? "Untitled", cover: b.volumeInfo?.imageLinks?.thumbnail ?? b.cover ?? "" };
           }).filter((b) => b.id)}
           onWriteNote={() => setShowDiaryEditor(true)}
-          serifClass={playfair.className}
         />
         <DiaryEditorDialog
           open={showDiaryEditor}
@@ -2063,7 +1340,7 @@ export default function BookDetailPage() {
           open={showAddToList}
           onOpenChange={setShowAddToList}
           username={user.username}
-          bookId={String(book._id || book.bookId || book.id || "")}
+          bookId={bookKey}
           isbndbId={extractIsbnDigitsForResolve(book)}
           openLibraryId={
             book.id?.startsWith("OL") || book.id?.startsWith("/works/")
@@ -2227,189 +1504,6 @@ export default function BookDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* Shimmer animation styles */}
-      <style jsx>{`
-        @keyframes shimmer {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(100%); }
-        }
-      `}</style>
     </main>
-  );
-}
-
-// ── Inline progress card with drag support ────────────────────────────────────
-function ProgressCard({
-  pageCount,
-  pagesRead,
-  onProgressChange,
-  playfairClassName,
-}: {
-  pageCount: number;
-  pagesRead: number;
-  onProgressChange: (n: number) => void;
-  playfairClassName: string;
-}) {
-  // Local pages drives all visuals — parent is only called (debounced) during
-  // drag and immediately on release, so no parent re-render causes jank.
-  const [localPages, setLocalPages] = React.useState(pagesRead);
-  const [dragActive, setDragActive] = React.useState(false);
-  const barRef = React.useRef<HTMLDivElement>(null);
-  // Tracks the pointer-down origin for relative drag (1 px = 1 page).
-  const dragOrigin = React.useRef<{ x: number; pages: number } | null>(null);
-  const rafId = React.useRef<number | undefined>(undefined);
-  const saveTimer = React.useRef<NodeJS.Timeout | undefined>(undefined);
-
-  const pct = pageCount > 0 ? Math.min((localPages / pageCount) * 100, 100) : 0;
-
-  // Sync from parent only when idle (not dragging).
-  React.useEffect(() => {
-    if (!dragActive) setLocalPages(pagesRead);
-  }, [pagesRead, dragActive]);
-
-  React.useEffect(() => () => clearTimeout(saveTimer.current), []);
-
-  const clamp = (n: number) => Math.max(0, Math.min(Math.round(n), pageCount));
-
-  const scheduleSave = (pages: number) => {
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => onProgressChange(clamp(pages)), 300);
-  };
-
-  const absoluteFromClientX = (clientX: number) => {
-    if (!barRef.current) return localPages;
-    const { left, width } = barRef.current.getBoundingClientRect();
-    return clamp(((clientX - left) / width) * pageCount);
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    // Click sets absolute position; subsequent drag is relative from here.
-    const startPages = absoluteFromClientX(e.clientX);
-    setLocalPages(startPages);
-    scheduleSave(startPages);
-    dragOrigin.current = { x: e.clientX, pages: startPages };
-    setDragActive(true);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragOrigin.current) return;
-    if (rafId.current) cancelAnimationFrame(rafId.current);
-    const clientX = e.clientX;
-    rafId.current = requestAnimationFrame(() => {
-      if (!dragOrigin.current) return;
-      // 1 px = 1 page — drag is relative to the pointer-down origin.
-      const delta = clientX - dragOrigin.current.x;
-      const newPages = clamp(dragOrigin.current.pages + Math.round(delta));
-      setLocalPages(newPages);
-      scheduleSave(newPages);
-    });
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragOrigin.current) return;
-    if (rafId.current) cancelAnimationFrame(rafId.current);
-    const delta = e.clientX - dragOrigin.current.x;
-    const finalPages = clamp(dragOrigin.current.pages + Math.round(delta));
-    setLocalPages(finalPages);
-    clearTimeout(saveTimer.current);
-    onProgressChange(finalPages);
-    dragOrigin.current = null;
-    setDragActive(false);
-  };
-
-  return (
-    <div className="bg-card border border-border rounded-2xl p-4">
-      <div className="flex items-baseline justify-between mb-3">
-        <span className="text-[0.6875rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">
-          Your progress
-        </span>
-        <span className="font-mono font-bold text-sm">
-          {Math.round(pct)}
-          <span className="text-xs text-muted-foreground font-normal">%</span>
-        </span>
-      </div>
-
-      {/* Draggable progress bar — grows taller while dragging for a bigger grab target */}
-      <div
-        className="relative flex items-center mb-3"
-        style={{
-          height: dragActive ? 24 : 8,
-          transition: "height 0.15s ease",
-        }}
-      >
-        <div
-          ref={barRef}
-          role="slider"
-          aria-valuenow={localPages}
-          aria-valuemin={0}
-          aria-valuemax={pageCount}
-          tabIndex={0}
-          className={cn(
-            "absolute inset-0 rounded-full bg-muted overflow-visible select-none touch-none",
-            dragActive ? "cursor-grabbing" : "cursor-pointer"
-          )}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight") { const p = clamp(localPages + 1);  setLocalPages(p); onProgressChange(p); }
-            if (e.key === "ArrowLeft")  { const p = clamp(localPages - 1);  setLocalPages(p); onProgressChange(p); }
-            if (e.key === "ArrowUp")    { const p = clamp(localPages + 10); setLocalPages(p); onProgressChange(p); }
-            if (e.key === "ArrowDown")  { const p = clamp(localPages - 10); setLocalPages(p); onProgressChange(p); }
-          }}
-        >
-          <div
-            className="h-full bg-gradient-to-r from-[#b85c38] to-[#a8893f] rounded-full relative overflow-hidden"
-            style={{ width: `${pct}%` }}
-          >
-            <div
-              className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent"
-              style={{ animation: "shimmer 2.4s infinite" }}
-            />
-          </div>
-          {/* Drag thumb — grows with the bar */}
-          <div
-            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-background border-2 border-[#b85c38] shadow pointer-events-none"
-            style={{
-              left: `${pct}%`,
-              width: dragActive ? 22 : 16,
-              height: dragActive ? 22 : 16,
-              transition: "width 0.15s ease, height 0.15s ease",
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Page stepper */}
-      <div className="flex items-center gap-2 justify-between">
-        <button
-          onClick={() => { const p = clamp(localPages - 1); setLocalPages(p); onProgressChange(p); }}
-          className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center text-muted-foreground hover:bg-muted/80 transition text-base font-bold"
-        >
-          −
-        </button>
-        <div className="flex-1 text-center font-mono text-sm font-semibold">
-          <span className="text-muted-foreground">p. </span>
-          <strong>{localPages}</strong>
-          <span className="text-muted-foreground"> / {pageCount}</span>
-        </div>
-        <button
-          onClick={() => { const p = clamp(localPages + 1); setLocalPages(p); onProgressChange(p); }}
-          className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center text-muted-foreground hover:bg-muted/80 transition text-base font-bold"
-        >
-          +
-        </button>
-      </div>
-
-      {pagesRead > 0 && (
-        <p className={cn(playfairClassName, "text-xs text-muted-foreground text-center mt-2")} style={{ fontStyle: "italic" }}>
-          keep going!
-        </p>
-      )}
-    </div>
   );
 }

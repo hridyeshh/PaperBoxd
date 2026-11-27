@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Playfair_Display } from "next/font/google";
 import { ArrowLeft } from "lucide-react";
 import { bookApi } from "@/lib/api/endpoints";
 import { fetchGutenbergText } from "@/lib/gutenberg";
 import { cn } from "@/lib/utils";
 import type { ReadLinks } from "@/components/ui/book/read-now-section";
 
-const playfair = Playfair_Display({ subsets: ["latin"], display: "swap", weight: ["400", "700"] });
+const playfair = { className: "font-[family-name:var(--font-playfair)]" }; // loaded once in app/layout.tsx
 
 interface BookDetail {
   volumeInfo: { title: string; authors?: string[] };

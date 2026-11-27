@@ -2,11 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Star } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Playfair_Display } from "next/font/google";
-
-const playfair = Playfair_Display({ subsets: ["latin"], display: "swap", weight: ["400"], style: ["italic"] });
+import { NotebookPen } from "lucide-react";
+import { Avatar, Stars } from "@/components/ui/book/social-proof";
 
 type Review = {
   user_id: string;
@@ -35,34 +32,20 @@ type ReviewsListProps = {
   bookId: string;
   currentUserId?: string | null;
   currentUsername?: string | null;
+  /** Shows the "What did you think?" prompt; opens the writer (diary editor). */
+  onWrite?: () => void;
+  writeLabel?: string;
 };
-
-function StarRow({ rating }: { rating: number }) {
-  return (
-    <span className="flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((s) => (
-        <Star
-          key={s}
-          className={cn(
-            "h-3 w-3",
-            s <= rating ? "fill-amber-400 text-amber-400" : "fill-transparent text-muted-foreground/30"
-          )}
-        />
-      ))}
-    </span>
-  );
-}
 
 function ReviewSkeleton() {
   return (
-    <div className="py-4 border-b border-border/50 space-y-2 animate-pulse">
-      <div className="flex items-center gap-3">
-        <div className="h-8 w-8 rounded-full bg-muted/60 flex-shrink-0" />
-        <div className="h-3.5 w-28 bg-muted/60 rounded" />
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3.5 border-b border-border py-[22px]">
+      <span className="cw-sk h-11 w-11 rounded-full" />
+      <div className="flex flex-col gap-2.5 pt-1">
+        <span className="cw-sk h-3.5 w-32 rounded" />
+        <span className="cw-sk h-3.5 w-full rounded" />
+        <span className="cw-sk h-3.5 w-4/5 rounded" />
       </div>
-      <div className="h-3 w-16 bg-muted/40 rounded" />
-      <div className="h-3.5 w-full bg-muted/40 rounded" />
-      <div className="h-3.5 w-4/5 bg-muted/40 rounded" />
     </div>
   );
 }
@@ -75,13 +58,7 @@ function formatDate(iso: string): string {
   }
 }
 
-function averageRating(reviews: Review[]): number | null {
-  const rated = reviews.filter((r) => r.rating != null && r.rating > 0);
-  if (rated.length < 2) return null;
-  return rated.reduce((sum, r) => sum + (r.rating ?? 0), 0) / rated.length;
-}
-
-export function ReviewsList({ bookId, currentUserId, currentUsername }: ReviewsListProps) {
+export function ReviewsList({ bookId, currentUserId, currentUsername, onWrite, writeLabel }: ReviewsListProps) {
   const [reviews, setReviews] = React.useState<Review[]>([]);
   const [loading, setLoading] = React.useState(true);
 
@@ -129,108 +106,55 @@ export function ReviewsList({ bookId, currentUserId, currentUsername }: ReviewsL
     return () => { cancelled = true; };
   }, [bookId]);
 
-  const avg = averageRating(reviews);
-
   return (
-    <div>
-      {/* Header with avg rating */}
-      {avg !== null && (
-        <div className="flex items-center gap-3 mb-5 pb-5 border-b border-border/50">
-          <span className="text-3xl font-bold text-foreground tabular-nums">{avg.toFixed(1)}</span>
-          <div className="space-y-1">
-            <StarRow rating={Math.round(avg)} />
-            <p className="text-xs text-muted-foreground">{reviews.filter(r => r.rating).length} ratings</p>
-          </div>
-        </div>
+    <section className="flex flex-col">
+      <h2 className="cw-h2">
+        Reader thoughts
+        {!loading && reviews.length > 0 && (
+          <span className="cw-num ml-2 align-middle text-[18px] font-normal text-muted-foreground">{reviews.length}</span>
+        )}
+      </h2>
+
+      {onWrite && (
+        <button type="button" onClick={onWrite} className="cw-proof mt-[18px] w-full text-left transition-shadow hover:shadow-[0_0_0_1px_var(--input)]">
+          <span className="cw-av bg-secondary text-foreground"><NotebookPen className="h-4 w-4" /></span>
+          <span className="text-[13.5px] text-muted-foreground">{writeLabel ?? "What did you think? A line is enough."}</span>
+        </button>
       )}
 
       {loading ? (
         <>
           <ReviewSkeleton />
           <ReviewSkeleton />
-          <ReviewSkeleton />
         </>
       ) : reviews.length === 0 ? (
-        <div className="py-14 text-center">
-          <p className={cn(playfair.className, "text-lg text-muted-foreground")} style={{ fontStyle: "italic" }}>
-            Nobody has written about this one yet.
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Rate it, or write a thought — both show up here.
-          </p>
-        </div>
+        <p className="py-6 text-[15px] text-muted-foreground">
+          Nobody has written about this one yet. Rate it or write a thought, and it shows up here.
+        </p>
       ) : (
-        <div>
-          {reviews.map((r) => {
-            const isMe = r.user_id === currentUserId || r.username === currentUsername;
-            return (
-              <div key={r.thought_id ?? r.user_id} className="py-5 border-b border-border/50 last:border-0">
-                <div className="flex items-start gap-3">
-                  {/* Avatar */}
-                  <Link
-                    href={`/u/${encodeURIComponent(r.username)}`}
-                    className="flex-shrink-0 h-8 w-8 rounded-full bg-muted overflow-hidden flex items-center justify-center text-xs font-semibold text-muted-foreground hover:ring-2 hover:ring-border transition"
-                    aria-label={`View ${r.username}'s profile`}
-                  >
-                    {r.avatar_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.avatar_url} alt={r.username} className="h-full w-full object-cover" />
-                    ) : (
-                      r.username[0]?.toUpperCase()
-                    )}
-                  </Link>
-
-                  <div className="flex-1 min-w-0">
-                    {/* Name + You badge */}
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <Link
-                        href={`/u/${encodeURIComponent(r.username)}`}
-                        className="text-[0.8125rem] font-semibold text-foreground hover:underline underline-offset-2"
-                      >
-                        {r.username}
-                      </Link>
-                      {isMe && (
-                        <span className="text-[0.625rem] uppercase tracking-[0.1em] font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          You
-                        </span>
-                      )}
-                      {r.kind === "thought" && (
-                        <span className="text-[0.625rem] uppercase tracking-[0.1em] text-muted-foreground/60 font-medium">
-                          from their thoughts
-                        </span>
-                      )}
-                      {r.edited && (
-                        <span className="text-[0.625rem] uppercase tracking-[0.1em] text-muted-foreground/60 font-medium">
-                          edited
-                        </span>
-                      )}
-                      {r.reviewed_at && (
-                        <span className="text-xs text-muted-foreground/60 ml-auto">
-                          {formatDate(r.reviewed_at)}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Stars */}
-                    {r.rating != null && r.rating > 0 && (
-                      <div className="mb-2">
-                        <StarRow rating={r.rating} />
-                      </div>
-                    )}
-
-                    {/* Review text */}
-                    {r.review && (
-                      <p className="text-[0.875rem] text-foreground/80 leading-relaxed">
-                        {r.review}
-                      </p>
-                    )}
-                  </div>
+        reviews.map((r) => {
+          const isMe = r.user_id === currentUserId || r.username === currentUsername;
+          const profile = `/u/${encodeURIComponent(r.username)}`;
+          return (
+            <article key={r.thought_id ?? r.user_id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-3.5 border-b border-border py-[22px]">
+              <Link href={profile} aria-label={`${r.username}'s profile`} className="rounded-full">
+                <Avatar src={r.avatar_url} name={r.username} className="cw-av-md" />
+              </Link>
+              <div className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Link href={profile} className="font-semibold hover:underline underline-offset-2">{r.username}</Link>
+                  {isMe && <span className="cw-pill !h-6">You</span>}
+                  {r.rating != null && r.rating > 0 && <Stars value={r.rating} />}
+                  {r.reviewed_at && <span className="text-[13.5px] text-muted-foreground">{formatDate(r.reviewed_at)}</span>}
+                  {r.edited && <span className="text-[13.5px] text-muted-foreground">· edited</span>}
+                  {r.kind === "thought" && <span className="text-[13.5px] text-muted-foreground">· from their thoughts</span>}
                 </div>
+                {r.review && <p className="cw-body whitespace-pre-line">{r.review}</p>}
               </div>
-            );
-          })}
-        </div>
+            </article>
+          );
+        })
       )}
-    </div>
+    </section>
   );
 }

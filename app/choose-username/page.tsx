@@ -3,6 +3,7 @@
 import { useAuth } from "@/components/providers/auth-provider";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import BookLoader from "@/components/ui/features/book-loader";
 
 export default function ChooseUsernamePage() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -19,9 +20,8 @@ export default function ChooseUsernamePage() {
   }, [isLoading, isAuthenticated, router]);
 
   return (
-    <div
-      className="fixed inset-0"
-      style={{ background: "#0a0a0a" }}
-    />
+    <div className="fixed inset-0 flex items-center justify-center bg-background">
+      <BookLoader size="md" speed="fast" />
+    </div>
   );
 }

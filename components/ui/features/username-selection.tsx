@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Loader2, Check, X, Sparkles } from "lucide-react";
+import { Check, X, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/primitives/button";
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { generateUsernameSuggestions, generatePrimaryUsername } from "@/lib/utils/username-suggestions";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 const usernameSchema = z.object({
   username: z
@@ -265,7 +266,7 @@ export function UsernameSelection({
               />
               <div className="absolute right-3 top-1/2 -translate-y-1/2">
                 {availability.checking ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                  <Spinner className="w-4 h-4 text-muted-foreground" />
                 ) : availability.available === true ? (
                   <Check className="w-4 h-4 text-green-500" />
                 ) : availability.available === false ? (
@@ -311,7 +312,7 @@ export function UsernameSelection({
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Spinner className="mr-2 h-4 w-4" />
                 Setting username...
               </>
             ) : (

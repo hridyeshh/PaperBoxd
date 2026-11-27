@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trash2, X, Loader2, AlertTriangle } from "lucide-react";
+import { Trash2, X, AlertTriangle } from "lucide-react";
 import { logoutAction } from "@/lib/auth/actions";
 import { signOut } from "next-auth/react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/primitives/input";
 import { Label } from "@/components/ui/primitives/label";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-media-query";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 const deleteReasons = [
   "I'm not using this account anymore",
@@ -319,7 +320,7 @@ export function DeleteAccountDialog({
                 >
                   {isDeleting ? (
                     <>
-                      <Loader2 className={cn("mr-2 animate-spin", isMobile ? "h-5 w-5" : "h-4 w-4")} />
+                      <Spinner className={cn("mr-2", isMobile ? "h-5 w-5" : "h-4 w-4")} />
                       Deleting...
                     </>
                   ) : (

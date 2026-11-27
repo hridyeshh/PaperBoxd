@@ -180,7 +180,7 @@ export default function ListDetailPage() {
 
       if (response.ok) {
         toast.success("List deleted successfully!");
-        router.push("/lists");
+        router.push(`/u/${encodeURIComponent(username)}?tab=Lists`);
       } else {
         const error = await response.json().catch(() => ({}));
         toast.error(error.error || "Failed to delete list");

@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Playfair_Display, Pinyon_Script } from "next/font/google";
+import { Geist, Geist_Mono, Pinyon_Script } from "next/font/google";
+import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { MobileDock } from "@/components/ui/layout/mobile-dock";
-import { SiteSplash } from "@/components/ui/features/site-splash";
 import { PendingFusionRedirect } from "@/components/ui/fusion/pending-fusion";
 import { StreakTakeover } from "@/components/ui/features/streak-takeover";
 
@@ -18,11 +18,15 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const playfairDisplay = Playfair_Display({
+// Self-hosted: Turbopack fails on Google's "kit" font URLs for Playfair
+// ("next/font/google queries have exactly one entry"). Variable 400–900.
+const playfairDisplay = localFont({
   variable: "--font-playfair",
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
+  display: "swap",
+  src: [
+    { path: "./fonts/playfair-display-latin.woff2", weight: "400 900", style: "normal" },
+    { path: "./fonts/playfair-display-italic-latin.woff2", weight: "400 900", style: "italic" },
+  ],
 });
 
 const pinyonScript = Pinyon_Script({
@@ -65,10 +69,10 @@ export const metadata: Metadata = {
     description: 'Track, organize, and share the books you love. Discover personalized book recommendations and connect with fellow readers.',
     images: [
       {
-        url: '/logo.jpg',
+        url: '/og.png',
         width: 1200,
         height: 630,
-        alt: 'PaperBoxd Logo',
+        alt: 'Paperboxd: Your shelf is waiting. Track, organize, and share the books you love.',
       },
     ],
   },
@@ -76,7 +80,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'PaperBoxd - Your Reading Universe',
     description: 'Track, organize, and share the books you love. Like Letterboxd, but for books.',
-    images: ['/logo.jpg'],
+    images: ['/og.png'],
   },
   robots: {
     index: true,
@@ -88,9 +92,6 @@ export const metadata: Metadata = {
       'max-image-preview': 'large',
       'max-snippet': -1,
     },
-  },
-  other: {
-    'adobe-fonts': 'https://use.typekit.net/fabulosa.css',
   },
 };
 
@@ -133,7 +134,6 @@ export default function RootLayout({
           }}
         />
         <Providers>
-          <SiteSplash />
           <PendingFusionRedirect />
           {children}
           <MobileDock />

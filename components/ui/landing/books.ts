@@ -38,6 +38,8 @@ export type LandingBook = {
   author: string;
   g: string;         // gradient fallback
   t: string;         // multi-line typography for fallback rendering
+  slug?: string;
+  tags?: string[];   // taste tags from /api/books/landing (drive the tap-three match)
 };
 
 export const FALLBACK_BOOKS: LandingBook[] = COVERS.map((c, i) => ({
@@ -53,63 +55,38 @@ export const useBooks = () => useContext(BooksContext);
 
 type LandingApiBook = {
   id: string;
+  slug?: string;
   title: string;
   author: string;
   cover: string;
+  tags?: string[];
 };
 
-// Loads an image and resolves true only if it's a real cover (not a placeholder).
-// Google Books "no image available" placeholders are typically ≤128px wide.
-function validateCoverImage(url: string, timeoutMs = 2500): Promise<boolean> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const timer = setTimeout(() => resolve(false), timeoutMs);
-    img.onload = () => {
-      clearTimeout(timer);
-      resolve(img.naturalWidth > 128 && img.naturalHeight > 150);
-    };
-    img.onerror = () => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-    img.src = url;
-  });
-}
-
+// The route only returns covers it has checked are real, so no client-side
+// image validation; a cover that still fails falls back in <Cover>/coverBg.
 export function useLandingBooks(): { books: LandingBook[]; loading: boolean } {
   const [books, setBooks] = useState<LandingBook[]>(FALLBACK_BOOKS);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/books/landing?limit=40")
+    fetch("/api/books/landing")
       .then((r) => (r.ok ? r.json() : null))
-      .then(async (data: { books?: LandingApiBook[] } | null) => {
+      .then((data: { books?: LandingApiBook[] } | null) => {
         if (cancelled) return;
-        if (data?.books?.length) {
-          const candidates = data.books.filter(
-            (b) => b.cover && b.cover.trim().startsWith("http")
-          );
-          // Validate all covers in parallel — strips placeholder "no image" images
-          const results = await Promise.all(
-            candidates.map((b) => validateCoverImage(b.cover))
-          );
-          if (cancelled) return;
-          const real: LandingBook[] = candidates
-            .filter((_, i) => results[i])
-            .map((b, i) => {
-              const fb = FALLBACK_BOOKS[i % FALLBACK_BOOKS.length];
-              return {
-                id: b.id || `r-${i}`,
-                src: b.cover,
-                title: b.title,
-                author: b.author,
-                g: fb.g,
-                t: b.title,
-              };
-            });
-          if (real.length > 0) setBooks(real);
+        const real = (data?.books ?? []).filter((b) => b.cover?.startsWith("http"));
+        if (real.length > 0) {
+          setBooks(real.map((b, i) => ({
+            id: b.id,
+            slug: b.slug,
+            src: b.cover,
+            title: b.title,
+            author: b.author,
+            g: FALLBACK_BOOKS[i % FALLBACK_BOOKS.length].g,
+            t: b.title,
+            tags: b.tags,
+          })));
         }
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       })
       .catch(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };

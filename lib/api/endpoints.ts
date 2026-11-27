@@ -38,24 +38,61 @@ export async function goFetch<T = unknown>(
  * Fetch to Go backend, attaching the Bearer token from the pb_access_token cookie.
  *
  * The Go backend issues short-lived access tokens (15 min) and long-lived refresh
- * tokens (30 days). When a request fails with 401 due to an expired/invalid access
- * token, we transparently refresh using pb_refresh_token, update both cookies, and
- * retry the original request once. If refresh also fails, we return the original 401.
- *
- * Concurrent refresh dedup: if multiple requests all hit a 401 at the same time (e.g.
- * at the 15-min token expiry boundary), only one refresh call is made. All waiters share
- * the result so the refresh token is consumed exactly once per expiry cycle.
+ * tokens (30 days, single-use: a refresh revokes the old one). An expired access
+ * token is refreshed with pb_refresh_token before the request goes out, because
+ * optional-auth routes (profiles, follower lists, shelves) read an expired token
+ * as "anonymous" and answer 403 or a redacted body rather than a 401. A 401 still
+ * triggers one refresh + retry. Both cookies are updated on refresh.
  */
 
 type RefreshResult = { access_token: string; refresh_token?: string } | null;
-let _refreshInFlight: Promise<RefreshResult> | null = null;
+// Keyed by refresh token: concurrent requests from one session share a single
+// refresh, and one session can never pick up another session's new tokens.
+const refreshesInFlight = new Map<string, Promise<RefreshResult>>();
+
+/** True once a JWT's exp has passed (10 s early). Unreadable tokens count as fresh. */
+function jwtExpired(token: string): boolean {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    return typeof exp === "number" && exp * 1000 < Date.now() + 10_000;
+  } catch {
+    return false;
+  }
+}
+
+async function refreshSession(cookieStore: Awaited<ReturnType<typeof cookies>>): Promise<string | null> {
+  const refreshToken = cookieStore.get("pb_refresh_token")?.value ?? "";
+  if (!refreshToken) return null;
+
+  let inFlight = refreshesInFlight.get(refreshToken);
+  if (!inFlight) {
+    inFlight = goFetch<{ access_token?: string; refresh_token?: string }>("/api/v1/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    })
+      .then(({ data, status }) => (status < 400 && data?.access_token ? (data as RefreshResult) : null))
+      .finally(() => refreshesInFlight.delete(refreshToken));
+    refreshesInFlight.set(refreshToken, inFlight);
+  }
+
+  const refreshed = await inFlight;
+  if (!refreshed?.access_token) return null;
+
+  const isProduction = process.env.NODE_ENV === "production";
+  const base = { secure: isProduction, sameSite: "lax" as const, path: "/", httpOnly: true };
+  cookieStore.set("pb_access_token", refreshed.access_token, { ...base, maxAge: 60 * 60 * 24 * 7 });
+  if (refreshed.refresh_token) {
+    cookieStore.set("pb_refresh_token", refreshed.refresh_token, { ...base, maxAge: 60 * 60 * 24 * 30 });
+  }
+  return refreshed.access_token;
+}
 
 export async function goFetchAuthed<T = unknown>(
   path: string,
   init: RequestInit = {}
 ): Promise<{ data: T; status: number }> {
   const cookieStore = await cookies();
-  const token = cookieStore.get("pb_access_token")?.value ?? "";
+  let token = cookieStore.get("pb_access_token")?.value ?? "";
 
   const doFetch = (bearer: string) =>
     goFetch<T>(path, {
@@ -66,37 +103,13 @@ export async function goFetchAuthed<T = unknown>(
       },
     });
 
+  if (token && jwtExpired(token)) token = (await refreshSession(cookieStore)) ?? token;
+
   const first = await doFetch(token);
   if (first.status !== 401) return first;
 
-  const refreshToken = cookieStore.get("pb_refresh_token")?.value ?? "";
-  if (!refreshToken) return first;
-
-  // Deduplicate: reuse an in-flight refresh rather than firing N parallel refresh calls.
-  if (!_refreshInFlight) {
-    _refreshInFlight = goFetch<{ access_token?: string; refresh_token?: string }>(
-      "/api/v1/auth/refresh",
-      { method: "POST", body: JSON.stringify({ refresh_token: refreshToken }) }
-    )
-      .then(({ data, status }) =>
-        status < 400 && data?.access_token
-          ? (data as RefreshResult)
-          : null
-      )
-      .finally(() => { _refreshInFlight = null; });
-  }
-
-  const refreshed = await _refreshInFlight;
-  if (!refreshed?.access_token) return first;
-
-  const isProduction = process.env.NODE_ENV === "production";
-  const base = { secure: isProduction, sameSite: "lax" as const, path: "/", httpOnly: true };
-  cookieStore.set("pb_access_token", refreshed.access_token, { ...base, maxAge: 60 * 60 * 24 * 7 });
-  if (refreshed.refresh_token) {
-    cookieStore.set("pb_refresh_token", refreshed.refresh_token, { ...base, maxAge: 60 * 60 * 24 * 30 });
-  }
-
-  return doFetch(refreshed.access_token);
+  const fresh = await refreshSession(cookieStore);
+  return fresh ? doFetch(fresh) : first;
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -173,7 +186,7 @@ export const authApi = {
 
 export const userApi = {
   getByUsername: (username: string) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}`),
 
   update: (username: string, body: Record<string, unknown>) =>
     goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}`, {
@@ -197,13 +210,13 @@ export const userApi = {
     goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/follow`, { method: "DELETE" }),
 
   getFollowers: (username: string, page = 1, pageSize = 20) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}/followers?page=${page}&page_size=${pageSize}`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/followers?page=${page}&page_size=${pageSize}`),
 
   getFollowing: (username: string, page = 1, pageSize = 20) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}/following?page=${page}&page_size=${pageSize}`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/following?page=${page}&page_size=${pageSize}`),
 
   getLikes: (username: string, page = 1, pageSize = 20) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}/likes?page=${page}&page_size=${pageSize}`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/likes?page=${page}&page_size=${pageSize}`),
 };
 
 // ── Bookshelf ─────────────────────────────────────────────────────────────────
@@ -212,7 +225,7 @@ export const bookshelfApi = {
   get: (username: string, page = 1, pageSize = 20, status?: string) => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
     if (status) params.set("status", status);
-    return goFetch(`/api/v1/users/${encodeURIComponent(username)}/bookshelf?${params}`);
+    return goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/bookshelf?${params}`);
   },
 
   add: (username: string, body: Record<string, unknown>) =>
@@ -250,7 +263,7 @@ export const bookshelfApi = {
     }),
 
   getTBR: (username: string, page = 1, pageSize = 20) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}/tbr?page=${page}&page_size=${pageSize}`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/tbr?page=${page}&page_size=${pageSize}`),
 
   getCurrentlyReading: (username: string, page = 1, pageSize = 20) =>
     goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/reading?page=${page}&page_size=${pageSize}`),
@@ -260,7 +273,7 @@ export const bookshelfApi = {
 
 export const favoritesApi = {
   get: (username: string) =>
-    goFetch(`/api/v1/users/${encodeURIComponent(username)}/favorites`),
+    goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/favorites`),
 
   add: (username: string, body: Record<string, unknown>) =>
     goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/favorites`, {

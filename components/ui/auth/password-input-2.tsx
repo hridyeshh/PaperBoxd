@@ -16,12 +16,12 @@ const PASSWORD_REQUIREMENTS = [
 type StrengthScore = 0 | 1 | 2 | 3 | 4 | 5;
 
 const STRENGTH_COLORS: Record<StrengthScore, string> = {
-  0: "bg-rose-400/70",
-  1: "bg-rose-400/70",
-  2: "bg-amber-400/70",
-  3: "bg-amber-400/70",
-  4: "bg-emerald-400/70",
-  5: "bg-emerald-400/70",
+  0: "bg-destructive",
+  1: "bg-destructive",
+  2: "bg-foreground",
+  3: "bg-foreground",
+  4: "bg-foreground",
+  5: "bg-foreground",
 };
 
 const STRENGTH_TEXT: Record<Exclude<StrengthScore, 5>, string> = {
@@ -153,7 +153,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
                   key={threshold}
                   className={cn(
                     "h-[3px] w-full rounded-full transition-colors duration-200",
-                    isActive ? STRENGTH_COLORS[threshold] : "bg-white/10",
+                    isActive ? STRENGTH_COLORS[threshold] : "bg-surface-3",
                   )}
                 />
               );
@@ -163,10 +163,10 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
         {showStrengthLabel ? (
           <p
             id={props.id ? `${props.id}-password-strength` : undefined}
-            className="flex justify-between text-xs text-white/40"
+            className="flex justify-between text-xs text-muted-foreground"
           >
             <span>{strengthLabel}</span>
-            <span className="text-white/70">{strengthText}</span>
+            <span className="text-foreground">{strengthText}</span>
           </p>
         ) : null}
         {showChecklist ? (
@@ -174,11 +174,11 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             {strength.requirements.map((requirement) => (
               <li key={requirement.text} className="flex items-center gap-1.5 text-xs">
                 {requirement.met ? (
-                  <Check className="h-3 w-3 flex-shrink-0 text-emerald-400" />
+                  <Check className="h-3 w-3 flex-shrink-0 text-foreground" />
                 ) : (
-                  <X className="h-3 w-3 flex-shrink-0 text-white/20" />
+                  <X className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
                 )}
-                <span className={cn(requirement.met ? "text-white/70" : "text-white/30")}>
+                <span className={cn(requirement.met ? "text-foreground" : "text-muted-foreground")}>
                   {requirement.text}
                   <span className="sr-only">
                     {requirement.met ? " - Requirement met" : " - Requirement not met"}

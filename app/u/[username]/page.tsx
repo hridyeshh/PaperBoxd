@@ -1,94 +1,109 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import * as React from "react";
-import { UserRound, Users } from "lucide-react";
+import { Link2, Share, Share2 } from "lucide-react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import { useAuth } from "@/components/providers/auth-provider";
-import { Dock, DockToggle } from "@/components/ui/dock";
-import { InteractiveHoverButton } from "@/components/ui/buttons";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/primitives/pagination";
 import { Header } from "@/components/ui/layout/header-with-search";
 import { HomeLayoutHeader } from "@/components/ui/layout/home-layout-header";
-import { AnimatedGridPattern } from "@/components/ui/shared/animated-grid-pattern";
 import { Dropdown } from "@/components/ui/primitives/dropdown";
 import { EditProfileForm, defaultProfile, type EditableProfile } from "@/components/ui/forms/edit-profile-form";
 import { FollowRequestsPanel } from "@/components/ui/features/follow-requests-panel";
 import { ReadingIdentity } from "@/components/ui/profile/reading-identity";
 import { TasteDashboard } from "@/components/ui/profile/taste-dashboard";
+import { LevelChip, getLevelName, xpAtLevelStart } from "@/components/ui/profile/level-chip";
+import { TopFour } from "@/components/ui/profile/top-four";
+import { FinishedSection, LikedSection, WallSection, type WallBook } from "@/components/ui/profile/profile-shelves";
+import { ListsSection, type ProfileList } from "@/components/ui/profile/profile-lists";
+import { ProfileSkeleton } from "@/components/ui/profile/profile-skeleton";
+import { avatarBg } from "@/components/ui/book/social-proof";
+import { Cover } from "@/components/ui/shared/cover";
 import { EmptyState } from "@/components/ui/shared/empty-state";
+import { Spinner } from "@/components/ui/shared/spinner";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/primitives/dialog";
-import { Edit, MoreVertical, Trash2, Plus, X, AlertTriangle, Link2, Check, Share2 } from "lucide-react";
-import BookLoader from "@/components/ui/features/book-loader";
-import { createBookSlug } from "@/lib/utils/book-slug";
 import { cn, DEFAULT_AVATAR, DEFAULT_COVER } from "@/lib/utils";
 import {
   type BookshelfBook,
   type LikedBook,
   type TbrBook,
-  type ReadingList,
   type ProfileBook,
 } from "@/lib/mock/profileBooks";
 import { DiaryEntryDialog } from "@/components/ui/dialogs/diary-entry-dialog";
 import { ThoughtRow } from "@/components/ui/profile/thought-row";
 import { type Thought } from "@/lib/thoughts";
-import { Input } from "@/components/ui/primitives/input";
-import { Label } from "@/components/ui/primitives/label";
-import { Switch } from "@/components/ui/primitives/switch";
-import { Button } from "@/components/ui/primitives/button";
-import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-media-query";
-import { ReadingProgressCompact } from "@/components/ui/features/reading-progress-compact";
+import { SignupGate } from "@/components/ui/dialogs/signup-gate";
 
-const dockLabels = ["Overview", "Favourites", "Bookshelf", "Diary", "Lists"] as const;
-// Display text for a dock label. The label itself stays the tab's identity —
-// it is the `?tab=` URL key — so "Diary" is renamed only where it is rendered.
-const tabLabel = (label: DockLabel) => (label === "Diary" ? "Thoughts" : label);
-type DockLabel = (typeof dockLabels)[number] | "Activity";
-type ActivityView = "Friends" | "Me";
-const BOOKSHELF_PAGE_SIZE = 12;
-const LIKES_PAGE_SIZE = 12;
-const TBR_PAGE_SIZE = 12;
-const DIARY_PAGE_SIZE = 15;
-const LISTS_PAGE_SIZE = 12;
+const TABS = ["Finished", "Wall", "Liked", "Lists", "Thoughts", "Taste"] as const;
+type Tab = (typeof TABS)[number];
+// `?tab=` keys from before the Cover Wall rebuild still land somewhere sensible:
+// home links use Bookshelf and Diary, and Activity was the TBR tab.
+const LEGACY_TABS: Record<string, Tab> = {
+  Overview: "Finished",
+  Favourites: "Finished",
+  Bookshelf: "Finished",
+  Diary: "Thoughts",
+  Activity: "Wall",
+};
+const tabFromParam = (v: string | null): Tab | null =>
+  !v ? null : (TABS as readonly string[]).includes(v) ? (v as Tab) : LEGACY_TABS[v] ?? null;
+const THOUGHTS_PAGE = 15;
 
-type ActivityEntry = {
-  id: string;
-  name: string;
-  action: string;
-  detail: string;
-  timeAgo: string;
-  cover: string;
-  type?: string; // Activity type: "diary_entry", "read", "rated", "collaboration_request", etc.
-  diaryEntryId?: string; // For diary entries
-  bookId?: string; // For diary entries
-  bookTitle?: string; // For diary entries
-  bookAuthor?: string; // For diary entries
-  content?: string; // For diary entries
-  createdAt?: string; // For diary entries
-  updatedAt?: string; // For diary entries
-  isLiked?: boolean; // For diary entries
-  likesCount?: number; // For diary entries
-  listId?: string; // For collaboration requests
-  listName?: string; // For collaboration requests
-  inviter?: string; // For collaboration requests
+/** ISO string for a date-ish value, or undefined when it doesn't parse. */
+const isoOrUndefined = (v?: string | Date | null) => {
+  if (!v) return undefined;
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? undefined : d.toISOString();
 };
 
+// One shape for lists from the profile route (bookCount) and the lists route (booksCount).
+type ListFromAPI = {
+  _id?: { toString(): string } | string;
+  id?: string;
+  title?: string;
+  description?: string;
+  books?: ProfileList["books"];
+  bookCount?: number;
+  booksCount?: number;
+  isPublic?: boolean;
+  updatedAt?: string | Date;
+  createdAt?: string | Date;
+};
+function toReadingList(list: ListFromAPI, idx: number): ProfileList {
+  const updated = new Date(list.updatedAt || list.createdAt || Date.now());
+  const days = Math.floor((Date.now() - updated.getTime()) / 86_400_000);
+  const updatedAgo = isNaN(days)
+    ? ""
+    : days <= 0
+    ? "Today"
+    : days < 7
+    ? `${days}d`
+    : days < 30
+    ? `${Math.floor(days / 7)}w`
+    : days < 365
+    ? `${Math.floor(days / 30)}mo`
+    : `${Math.floor(days / 365)}y`;
+  const books = Array.isArray(list.books) ? list.books : [];
+  return {
+    id: list.id || list._id?.toString() || `list-${idx}`,
+    title: list.title || "Untitled List",
+    booksCount: list.bookCount ?? list.booksCount ?? books.length,
+    updatedAgo,
+    cover: "",
+    description: list.description,
+    books: books.slice(0, 4),
+    isPublic: list.isPublic,
+  };
+}
 
 type UserListItem = {
   id: string;
@@ -96,56 +111,6 @@ type UserListItem = {
   name: string;
   avatar?: string;
 };
-
-function AuthPromptDialog({
-  open,
-  onOpenChange,
-  action = "access this feature",
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  action?: string;
-}) {
-  const router = useRouter();
-
-  const handleSignIn = React.useCallback(() => {
-    onOpenChange(false);
-    try {
-      router.push("/auth");
-    } catch (error) {
-      console.error("Error in handleSignIn:", error);
-    }
-  }, [onOpenChange, router]);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Sign in required</DialogTitle>
-          <DialogDescription>
-            You need to sign in or create an account to {action}.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-3 pt-4">
-          <InteractiveHoverButton
-            text="Sign in or Sign up"
-            showIdleAccent={false}
-            invert
-            className="w-full"
-            onClick={handleSignIn}
-          />
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors py-2"
-          >
-            Cancel
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function FollowersFollowingDialog({
   type,
@@ -245,15 +210,11 @@ function FollowersFollowingDialog({
       <button
         type="button"
         onClick={handleClick}
-        className="text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer"
+        className="text-left"
       >
-        {count} {type}
+        <b>{count.toLocaleString()}</b> {type === "followers" && count === 1 ? "follower" : type}
       </button>
-      <AuthPromptDialog
-        open={authPromptOpen}
-        onOpenChange={setAuthPromptOpen}
-        action={`view ${type}`}
-      />
+      <SignupGate open={authPromptOpen} onOpenChange={setAuthPromptOpen} />
       {isAuthenticated && (
         <Dialog open={open} onOpenChange={handleOpenChange}>
           <DialogContent className="max-w-md max-h-[80vh] overflow-hidden flex flex-col">
@@ -263,7 +224,7 @@ function FollowersFollowingDialog({
             <div className="flex-1 overflow-y-auto px-1">
               {isLoading ? (
                 <div className="flex flex-col items-center justify-center py-12">
-                  <BookLoader size="sm" speed="fast" loadingText="Loading..." />
+                  <Spinner className="size-6 text-muted-foreground" />
                 </div>
               ) : error ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -314,2135 +275,15 @@ function FollowersFollowingDialog({
   );
 }
 
-function ProfileSummary({
-  profile,
-  bookshelfCount,
-  followersCount,
-  followingCount,
-  onEdit,
-  onFollow,
-  canEdit,
-  isFollowing,
-  isFollowLoading,
-  isAuthenticated,
-  authPromptOpen,
-  onAuthPromptChange,
-}: {
-  profile: EditableProfile;
-  bookshelfCount: number;
-  followersCount: number;
-  followingCount: number;
-  onEdit: () => void;
-  onFollow: () => void;
-  canEdit: boolean;
-  isFollowing: boolean;
-  isFollowLoading: boolean;
-  isAuthenticated: boolean;
-  onSignIn: () => void;
-  authPromptOpen: boolean;
-  onAuthPromptChange: (open: boolean) => void;
-}) {
-  const bioRef = React.useRef<HTMLParagraphElement>(null);
-  const [showReadMore, setShowReadMore] = React.useState(false);
-
-  // Check if bio is truncated
-  const checkTruncation = React.useCallback(() => {
-    if (bioRef.current && profile.bio && profile.bio.length > 0) {
-      // Check if the element's scroll height is greater than its client height
-      // This indicates the text is truncated by line-clamp
-      const isTruncated = bioRef.current.scrollHeight > bioRef.current.clientHeight;
-      setShowReadMore(isTruncated);
-    } else {
-      setShowReadMore(false);
-    }
-  }, [profile.bio]);
-
-  React.useEffect(() => {
-    // Use requestAnimationFrame to ensure layout is complete
-    const timeoutId = setTimeout(() => {
-      checkTruncation();
-    }, 0);
-
-    // Recheck on window resize
-    const handleResize = () => {
-      setTimeout(checkTruncation, 0);
-    };
-    window.addEventListener('resize', handleResize);
-
-    return () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('resize', handleResize);
-    };
-  }, [checkTruncation]);
-
-  return (
-    <section className="space-y-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-        <div
-          className="relative h-24 w-24 sm:h-28 sm:w-28 flex-shrink-0 select-none"
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {(() => {
-            const avatarSrc = profile.avatar || DEFAULT_AVATAR;
-            console.log(`[ProfileSummary] Rendering avatar:`, avatarSrc ? `"${avatarSrc.substring(0, 100)}..."` : 'null/undefined');
-            console.log(`[ProfileSummary] Using default:`, !profile.avatar);
-            return (
-              <Image
-                src={avatarSrc}
-                alt="Profile avatar"
-                fill
-                draggable={false}
-                className="rounded-full border-4 border-background object-cover shadow-lg pointer-events-none"
-                onError={(e) => {
-                  console.error(`[ProfileSummary] Image load error:`, e);
-                  console.error(`[ProfileSummary] Failed to load avatar:`, avatarSrc);
-                }}
-                onLoad={() => {
-                  console.log(`[ProfileSummary] Image loaded successfully:`, avatarSrc ? `"${avatarSrc.substring(0, 100)}..."` : 'null');
-                }}
-              />
-            );
-          })()}
-        </div>
-        <div className="flex-1 space-y-3 min-w-0">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-2xl font-semibold text-foreground break-words">{profile.username}</p>
-              {profile.pronouns.length ? (
-                <span className="rounded-full border border-border px-2 py-0.5 text-xs font-semibold text-muted-foreground flex-shrink-0">
-                  {profile.pronouns.join("/")}
-                </span>
-              ) : null}
-            </div>
-            <p className="text-sm text-muted-foreground break-words">{profile.name}</p>
-          </div>
-          <div className="flex flex-wrap gap-4 text-sm font-semibold text-foreground">
-            <span>{bookshelfCount} books</span>
-            <FollowersFollowingDialog
-              type="followers"
-              username={profile.username}
-              count={followersCount}
-              isAuthenticated={isAuthenticated}
-            />
-            <FollowersFollowingDialog
-              type="following"
-              username={profile.username}
-              count={followingCount}
-              isAuthenticated={isAuthenticated}
-            />
-          </div>
-          <div className="space-y-1">
-            {profile.bio && profile.bio.length > 0 ? (
-              <Dialog>
-                <div className="flex items-start gap-1.5 min-w-0">
-                  <p
-                    ref={bioRef}
-                    className="text-sm text-muted-foreground line-clamp-1 flex-1 min-w-0 overflow-hidden"
-                  >
-                    {profile.bio}
-                  </p>
-                  {showReadMore && (
-                    <DialogTrigger asChild>
-                      <button
-                        type="button"
-                        className="text-xs text-primary hover:text-primary/80 underline flex-shrink-0 cursor-pointer"
-                      >
-                        read more
-                      </button>
-                    </DialogTrigger>
-                  )}
-                </div>
-                <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
-                  <DialogHeader>
-                    <DialogTitle>Bio</DialogTitle>
-                    <DialogDescription asChild>
-                      <div>
-                        <p className="text-sm text-foreground whitespace-pre-wrap break-words pt-2">
-                          {profile.bio}
-                        </p>
-                      </div>
-                    </DialogDescription>
-                  </DialogHeader>
-                </DialogContent>
-              </Dialog>
-            ) : canEdit ? (
-              <p className="text-sm text-muted-foreground">Add a bio to share your vibe.</p>
-            ) : null}
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        {canEdit ? (
-          <InteractiveHoverButton
-            text="Edit profile"
-            showIdleAccent={false}
-            invert
-            className="min-w-[180px] max-w-xs"
-            onClick={onEdit}
-          />
-        ) : (
-          <InteractiveHoverButton
-            text={isFollowLoading ? "Loading..." : isFollowing ? "Following" : "Follow"}
-            showIdleAccent={false}
-            invert={!isFollowing}
-            className="min-w-[180px] max-w-xs"
-            onClick={onFollow}
-            disabled={isFollowLoading}
-          />
-        )}
-      </div>
-      <AuthPromptDialog
-        open={authPromptOpen}
-        onOpenChange={onAuthPromptChange}
-        action="follow users"
-      />
-    </section>
-  );
-}
-
 function AuthRequiredBanner({ onSignIn }: { onSignIn: () => void }) {
   return (
-    <section className="flex flex-col items-center gap-4 rounded-3xl border border-border/70 bg-muted/20 p-10 text-center">
-      <div className="space-y-2">
-        <p className="text-lg font-semibold text-foreground">Sign in to explore this profile</p>
-        <p className="text-sm text-muted-foreground">
-          You can preview the basics, but you&apos;ll need to log in to browse bookshelves, activity, and lists.
-        </p>
-      </div>
-      <InteractiveHoverButton text="Sign in or create account" showIdleAccent className="w-full max-w-sm" onClick={onSignIn} />
-    </section>
-  );
-}
-
-// Favorite book card - only shows cover, no text, with remove button on hover
-function FavoriteBookCard({
-  cover,
-  title,
-  onRemove,
-  isRemoving,
-  onClick
-}: {
-  cover: string;
-  title: string;
-  onRemove?: () => void;
-  isRemoving?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <div className="group relative flex w-[180px] flex-shrink-0">
-      <div
-        className="relative aspect-[2/3] w-full overflow-visible rounded-3xl bg-muted shadow-sm cursor-pointer"
-        onClick={onClick}
-      >
-        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-3xl">
-          <Image
-            src={cover}
-            alt={`${title} cover`}
-            fill
-            className="object-cover transition-transform duration-500 group-hover:scale-105"
-            sizes="180px"
-            quality={100}
-            unoptimized={cover?.includes('isbndb.com') || cover?.includes('images.isbndb.com') || cover?.includes('covers.isbndb.com') || true}
-          />
-        </div>
-        {onRemove && (
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.stopPropagation();
-              try {
-                await onRemove();
-              } catch (error) {
-                console.error("Error in onRemove:", error);
-              }
-            }}
-            disabled={isRemoving}
-            className="absolute right-1 top-1 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background shadow-lg transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:bg-muted disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function FavoriteBookSearchDialog({
-  open,
-  onOpenChange,
-  onBookSelect,
-  currentBooks,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onBookSelect: (book: ProfileBook) => void;
-  currentBooks: string[];
-}) {
-  type SearchResultBook = {
-    id?: string;
-    _id?: { toString(): string } | string;
-    title?: string;
-    authors?: string[];
-    imageLinks?: {
-      thumbnail?: string;
-      smallThumbnail?: string;
-    };
-    volumeInfo?: {
-      title?: string;
-      authors?: string[];
-      imageLinks?: {
-        thumbnail?: string;
-        smallThumbnail?: string;
-      };
-      id?: string;
-    };
-    isbndbId?: string;
-    openLibraryId?: string;
-  };
-  const [query, setQuery] = React.useState("");
-  const [bookResults, setBookResults] = React.useState<SearchResultBook[]>([]);
-  const [isSearching, setIsSearching] = React.useState(false);
-
-  // Ensure currentBooks is always an array
-  const safeCurrentBooks: string[] = Array.isArray(currentBooks) ? currentBooks : [];
-
-  // Debounced search
-  React.useEffect(() => {
-    if (!query.trim() || !open) {
-      setBookResults([]);
-      return;
-    }
-
-    const timeoutId = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const response = await fetch(`/api/books/search?q=${encodeURIComponent(query)}&maxResults=10&forceFresh=true`);
-        if (response.ok) {
-          const data = await response.json();
-          console.log("[FavoriteBookSearchDialog] Search response:", data);
-
-          // Handle both Google Books format (data.items) and database format (data.books)
-          const books = Array.isArray(data.books) ? data.books : (Array.isArray(data.items) ? data.items : []);
-          console.log("[FavoriteBookSearchDialog] Extracted books:", books.length, books);
-
-          type BookFromAPI = {
-            id?: string;
-            _id?: string;
-            title?: string;
-            volumeInfo?: {
-              title?: string;
-              authors?: string[];
-            };
-          };
-          // Ensure all books are valid objects - be more lenient with the filter
-          const validBooks = books.filter((book: BookFromAPI) => {
-            if (!book || typeof book !== 'object') {
-              console.log("[FavoriteBookSearchDialog] Filtered out invalid book:", book);
-              return false;
-            }
-            // Check if book has at least a title or volumeInfo
-            const hasTitle = book.title || book.volumeInfo?.title;
-            if (!hasTitle) {
-              console.log("[FavoriteBookSearchDialog] Filtered out book without title:", book);
-              return false;
-            }
-            return true;
-          });
-          console.log("[FavoriteBookSearchDialog] Valid books after filtering:", validBooks.length, validBooks);
-          setBookResults(validBooks);
-        } else {
-          const errorData = await response.json().catch(() => ({}));
-          console.error("Search API error:", response.status, response.statusText, errorData);
-          setBookResults([]);
-        }
-      } catch (error) {
-        console.error("Search error:", error);
-        setBookResults([]);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(timeoutId);
-  }, [query, open]);
-
-  // Reset query when dialog closes
-  React.useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setBookResults([]);
-    }
-  }, [open]);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col bg-white dark:bg-background/95 backdrop-blur-xl border-border/50 shadow-2xl rounded-3xl">
-        <DialogHeader className="space-y-3 pb-4 border-b border-border/30">
-          <DialogTitle className="text-2xl font-bold text-foreground">Add favorite book</DialogTitle>
-          <DialogDescription className="text-base text-muted-foreground">
-            Search and add books to your favorites (maximum 4 books)
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex-1 overflow-hidden flex flex-col gap-6 py-6">
-          {/* Search Input */}
-          <div className="relative">
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by title, author, or ISBN..."
-              className="w-full rounded-2xl border-2 border-gray-300 dark:border-border/60 bg-white dark:bg-background/50 backdrop-blur-sm px-6 py-4 text-foreground placeholder:text-muted-foreground focus:outline-none transition-all shadow-sm"
-              autoFocus
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            )}
-          </div>
-
-          {/* Results Container */}
-          <div className="flex-1 overflow-y-auto px-1 -mx-1">
-            {isSearching ? (
-              <div className="flex items-center justify-center py-16">
-                <BookLoader size="md" speed="fast" loadingText="Searching books..." />
-              </div>
-            ) : bookResults.length === 0 && query.trim() ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <div className="rounded-full bg-muted/50 p-6 mb-4">
-                  <svg className="w-12 h-12 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                </div>
-                <p className="text-lg font-semibold text-foreground mb-1">No books found</p>
-                <p className="text-sm text-muted-foreground">Try searching with a different term</p>
-              </div>
-            ) : query.trim() === "" ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <div className="rounded-full bg-muted/50 p-6 mb-4">
-                  <svg className="w-12 h-12 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                </div>
-                <p className="text-lg font-semibold text-foreground mb-1">Start searching</p>
-                <p className="text-sm text-muted-foreground">Enter a book title, author, or ISBN to begin</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {bookResults
-                  .filter((book) => {
-                    // Filter out null/undefined books
-                    if (!book || typeof book !== 'object') return false;
-                    // Allow books even without IDs - we'll generate a key from title/index
-                    return true;
-                  })
-                  .map((book, index) => {
-                    const cover =
-                      book.imageLinks?.thumbnail ||
-                      book.imageLinks?.smallThumbnail ||
-                      book.volumeInfo?.imageLinks?.thumbnail ||
-                      book.volumeInfo?.imageLinks?.smallThumbnail ||
-                      "";
-                    const title = book.title || book.volumeInfo?.title || "Unknown Title";
-                    const authors = book.authors || book.volumeInfo?.authors || [];
-                    const author = Array.isArray(authors) ? authors.join(", ") : (authors || "Unknown Author");
-                    // Extract bookId - API returns id at top level, or _id for database results
-                    // Handle empty string IDs by using _id or generating a fallback
-                    const bookId = (book.id && book.id !== '')
-                      ? book.id
-                      : (book._id?.toString() || book.volumeInfo?.id || `${title}-${index}`);
-                    const isAlreadyAdded = bookId && bookId !== `${title}-${index}` ? safeCurrentBooks.some(
-                      (id: string) => {
-                        // Compare IDs - handle both string and ObjectId comparisons
-                        const idStr = id;
-                        const bookIdStr = typeof bookId === 'string' ? bookId : String(bookId);
-                        return idStr === bookIdStr || idStr === book._id?.toString();
-                      }
-                    ) : false;
-
-                    return (
-                      <button
-                        key={book._id?.toString() || book.id || `${title}-${index}`}
-                        type="button"
-                        onClick={() => {
-                          if (!isAlreadyAdded && book) {
-                            // Ensure book has the correct structure for the handler
-                            const bookToAdd = {
-                              ...book,
-                              id: (book.id && book.id !== '')
-                                ? book.id
-                                : (book._id?.toString() || `${title}-${index}`),
-                              _id: book._id?.toString() || book._id,
-                              volumeInfo: book.volumeInfo || {
-                                title: book.title,
-                                authors: book.authors,
-                                imageLinks: book.imageLinks,
-                              },
-                            };
-                            onBookSelect(bookToAdd as unknown as ProfileBook);
-                            onOpenChange(false);
-                          }
-                        }}
-                        disabled={isAlreadyAdded}
-                        className="w-full flex gap-4 rounded-2xl border border-border/60 bg-white/80 dark:bg-background/80 backdrop-blur-sm p-4 text-left transition-all hover:bg-white dark:hover:bg-background hover:border-primary/50 hover:shadow-lg hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none group"
-                      >
-                        {cover ? (
-                          <div className="relative h-24 w-16 flex-shrink-0 overflow-hidden rounded-xl bg-muted shadow-md group-hover:shadow-xl transition-shadow">
-                            <Image
-                              src={cover}
-                              alt={`${title} cover`}
-                              fill
-                              className="object-cover"
-                              sizes="64px"
-                              unoptimized
-                            />
-                          </div>
-                        ) : (
-                          <div className="relative h-24 w-16 flex-shrink-0 overflow-hidden rounded-xl bg-muted shadow-md flex items-center justify-center">
-                            <svg className="w-8 h-8 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                            </svg>
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0 flex flex-col justify-center">
-                          <h4 className="font-semibold text-foreground line-clamp-2 mb-1 group-hover:text-primary transition-colors">
-                            {title}
-                          </h4>
-                          <p className="text-sm text-muted-foreground line-clamp-1 mb-1">
-                            {author}
-                          </p>
-                          {isAlreadyAdded && (
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <div className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                              <p className="text-xs font-medium text-green-600 dark:text-green-400">Already in favorites</p>
-                            </div>
-                          )}
-                        </div>
-                        {!isAlreadyAdded && (
-                          <div className="flex items-center">
-                            <div className="rounded-full bg-primary/10 p-2 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                              <Plus className="h-5 w-5" />
-                            </div>
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditableFavoriteBooksCarousel({
-  title,
-  subtitle,
-  books,
-  username,
-  canEdit,
-  onUpdate,
-}: {
-  title: React.ReactNode;
-  subtitle: string;
-  books: ProfileBook[];
-  username: string;
-  canEdit: boolean;
-  onUpdate: () => void;
-}) {
-  const router = useRouter();
-  const [isRemoving, setIsRemoving] = React.useState<string | null>(null);
-  const [isAdding, setIsAdding] = React.useState(false);
-  const [isSearchOpen, setIsSearchOpen] = React.useState(false);
-  const [bookToReplace, setBookToReplace] = React.useState<string | null>(null);
-  const [draggedBookId, setDraggedBookId] = React.useState<string | null>(null);
-  const [dragOverIndex, setDragOverIndex] = React.useState<number | null>(null);
-  const [localBooks, setLocalBooks] = React.useState<ProfileBook[]>(books);
-  const justDraggedRef = React.useRef(false);
-
-  // Navigate to book page
-  const handleBookClick = React.useCallback((book: ProfileBook) => {
-    try {
-      // Skip slugs that are raw MongoDB ObjectIds (24 hex chars, no dashes) — they
-      // were stored in the DB during migration and can't be resolved by the backend.
-      const isMongoObjectId = (s: string) => /^[0-9a-fA-F]{24}$/.test(s);
-      if (book.slug && !isMongoObjectId(book.slug)) { router.push(`/b/${book.slug}`); return; }
-      // Priority: Postgres UUID > isbndbId > openLibraryId > bookId
-      const bookId = book.id || book.bookId || book.isbndbId || book.openLibraryId;
-
-      if (bookId) {
-        // Check if it's an ISBN (10 or 13 digits)
-        const isISBN = /^(\d{10}|\d{13})$/.test(bookId);
-        // Check if it's an Open Library ID
-        const isOpenLibraryId = bookId.startsWith("OL") || bookId.startsWith("/works/");
-        // Check if it's a MongoDB ObjectId (24 hex characters)
-        const isMongoObjectId = /^[0-9a-fA-F]{24}$/.test(bookId);
-        // Check if it's a valid ID format (alphanumeric, no spaces, no +)
-        const isValidId = /^[a-zA-Z0-9_-]+$/.test(bookId) && !bookId.includes(" ") && !bookId.includes("+");
-
-        // Use ID directly if it's a recognized format
-        if (isISBN || isOpenLibraryId || isMongoObjectId || isValidId) {
-          try {
-            router.push(`/b/${bookId}`);
-          } catch (error) {
-            console.error("Navigation error:", error);
-          }
-        } else {
-          // Create slug from title for unrecognized formats
-          const slug = createBookSlug(book.title, book.isbndbId, bookId);
-          try {
-            router.push(`/b/${slug}`);
-          } catch (error) {
-            console.error("Navigation error:", error);
-          }
-        }
-      } else {
-        // Fallback to slug if no ID available
-        const slug = createBookSlug(book.title);
-        try {
-          router.push(`/b/${slug}`);
-        } catch (error) {
-          console.error("Navigation error:", error);
-        }
-      }
-    } catch (error) {
-      console.error("Error in handleBookClick:", error);
-    }
-  }, [router]);
-
-  type BookToAdd = {
-    id?: string;
-    _id?: { toString(): string } | string;
-    title?: string;
-    authors?: string[];
-    imageLinks?: {
-      thumbnail?: string;
-      smallThumbnail?: string;
-    };
-    volumeInfo?: {
-      title?: string;
-      authors?: string[];
-      imageLinks?: {
-        thumbnail?: string;
-        smallThumbnail?: string;
-      };
-      isbndbId?: string;
-      openLibraryId?: string;
-    };
-    isbndbId?: string;
-    openLibraryId?: string;
-    googleBooksId?: string;
-    apiSource?: string;
-  };
-
-  const isPostgresUUID = (s: string) =>
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
-  const isGoogleBooksId = (s: string) =>
-    !isPostgresUUID(s) &&
-    !/^[0-9a-f]{24}$/i.test(s) &&
-    !/^(\d{10}|\d{13})$/.test(s) &&
-    !s.startsWith("OL") &&
-    !s.startsWith("/works/") &&
-    /^[A-Za-z0-9_-]{6,20}$/.test(s);
-
-  const handleAddBook = React.useCallback(async (book: BookToAdd, replaceBookId?: string) => {
-    if (!book || (typeof book !== 'object')) {
-      console.error("Invalid book data:", book);
-      alert("Invalid book data");
-      return;
-    }
-
-    if (!replaceBookId && books.length >= 4) {
-      alert("Maximum 4 favorite books allowed");
-      return;
-    }
-
-    const vi = book.volumeInfo || {};
-
-    // Extract identifiers up front so we can validate before touching UI
-    const mongoDbId = book._id?.toString();
-    const searchApiId = book.id;
-    let isbndbId = book.isbndbId || vi.isbndbId;
-    let openLibraryId = book.openLibraryId || vi.openLibraryId;
-    let googleBooksId = book.googleBooksId;
-    if (!isbndbId && searchApiId && /^(\d{10}|\d{13})$/.test(searchApiId)) isbndbId = searchApiId;
-    if (!openLibraryId && searchApiId && (searchApiId.startsWith('OL') || searchApiId.startsWith('/works/'))) openLibraryId = searchApiId;
-    if (!googleBooksId && searchApiId && isGoogleBooksId(searchApiId)) googleBooksId = searchApiId;
-    const postgresUUID = searchApiId && isPostgresUUID(searchApiId) ? searchApiId : undefined;
-    const isMongoDbId = mongoDbId && /^[0-9a-fA-F]{24}$/.test(mongoDbId);
-    const bookId = isMongoDbId ? mongoDbId : postgresUUID;
-
-    if (!bookId && !isbndbId && !openLibraryId && !googleBooksId) {
-      alert("Book data is missing required information");
-      return;
-    }
-
-    // Show spinner: remove replaced slot immediately, close dialog
-    const previousBooks = localBooks;
-    if (replaceBookId) setLocalBooks((prev) => prev.filter((b) => b.id !== replaceBookId));
-    setIsAdding(true);
-    setIsSearchOpen(false);
-    setBookToReplace(null);
-
-    try {
-      // If replacing, remove old book first
-      if (replaceBookId) {
-        const oldBook = previousBooks.find((b) => b.id === replaceBookId);
-        const removeRes = await fetch(`/api/users/${encodeURIComponent(username)}/books`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "favorite",
-            bookId: replaceBookId,
-            isbndbId: (oldBook as { isbndbId?: string } | undefined)?.isbndbId,
-            openLibraryId: (oldBook as { openLibraryId?: string } | undefined)?.openLibraryId,
-          }),
-        });
-        if (!removeRes.ok) {
-          setLocalBooks(previousBooks);
-          setIsAdding(false);
-          alert("Failed to replace book");
-          return;
-        }
-      }
-
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/books`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "favorite",
-          ...(bookId && { bookId }),
-          ...(isbndbId && { isbndbId }),
-          ...(googleBooksId && { googleBooksId }),
-          volumeInfo: vi || { title: book.title, authors: book.authors, imageLinks: book.imageLinks },
-        }),
-      });
-
-      if (response.ok) {
-        try { await (onUpdate() as unknown as Promise<void>); } catch (e) { console.error(e); }
-      } else {
-        setLocalBooks(previousBooks);
-        const error = await response.json().catch(() => ({}));
-        console.error("[handleAddBook] API error:", error);
-        alert(error.error || error.details || "Failed to add book");
-      }
-    } catch (error) {
-      setLocalBooks(previousBooks);
-      console.error("Add error:", error);
-      alert(error instanceof Error ? error.message : "Failed to add book");
-    } finally {
-      setIsAdding(false);
-    }
-  }, [books, localBooks, username, onUpdate]);
-
-  const handleRemoveBook = async (bookId: string) => {
-    if (isRemoving) return;
-    const book = books.find((b) => b.id === bookId);
-    if (!book) return;
-
-    // Optimistically remove immediately
-    setLocalBooks((prev) => prev.filter((b) => b.id !== bookId));
-    setIsRemoving(bookId);
-    try {
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/books`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "favorite",
-          bookId: bookId,
-          isbndbId: (book as { isbndbId?: string }).isbndbId,
-          openLibraryId: (book as { openLibraryId?: string }).openLibraryId,
-        }),
-      });
-
-      if (response.ok) {
-        try {
-          await onUpdate();
-        } catch (updateError) {
-          console.error("Error in onUpdate:", updateError);
-        }
-      } else {
-        // Revert on failure
-        setLocalBooks(books);
-        const error = await response.json().catch(() => ({}));
-        console.error("[handleRemoveBook] API error:", error);
-      }
-    } catch (error) {
-      setLocalBooks(books);
-      console.error("Remove error:", error);
-    } finally {
-      setIsRemoving(null);
-    }
-  };
-
-  // Update localBooks when books prop changes
-  React.useEffect(() => {
-    setLocalBooks(books);
-  }, [books]);
-
-  // Handle drag and drop reordering
-  const handleDragStart = (e: React.DragEvent, bookId: string) => {
-    if (!canEdit) return;
-    setDraggedBookId(bookId);
-    justDraggedRef.current = false;
-    e.dataTransfer.effectAllowed = "move";
-    // Set drag image to be the book cover for better UX
-    const target = e.currentTarget as HTMLElement;
-    if (target) {
-      e.dataTransfer.setDragImage(target, target.offsetWidth / 2, target.offsetHeight / 2);
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent, index: number) => {
-    if (!canEdit || !draggedBookId) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    setDragOverIndex(index);
-  };
-
-  const handleDragLeave = () => {
-    setDragOverIndex(null);
-  };
-
-  const handleDrop = async (e: React.DragEvent, dropIndex: number) => {
-    if (!canEdit || !draggedBookId) return;
-    e.preventDefault();
-    justDraggedRef.current = true;
-
-    const draggedIndex = localBooks.findIndex(b => b.id === draggedBookId);
-    if (draggedIndex === -1 || draggedIndex === dropIndex) {
-      setDraggedBookId(null);
-      setDragOverIndex(null);
-      justDraggedRef.current = false;
-      return;
-    }
-
-    // Reorder books locally for immediate feedback
-    const newBooks = [...localBooks];
-    const [draggedBook] = newBooks.splice(draggedIndex, 1);
-    newBooks.splice(dropIndex, 0, draggedBook);
-    setLocalBooks(newBooks);
-    setDraggedBookId(null);
-    setDragOverIndex(null);
-
-    // Save new order to server
-    try {
-      const bookIds = newBooks.map(b => b.id);
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/books`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "favorite",
-          bookIds: bookIds,
-        }),
-      });
-
-      if (!response.ok) {
-        // Revert on error
-        setLocalBooks(books);
-        const error = await response.json().catch(() => ({}));
-        console.error("[handleDrop] API error:", error);
-        alert(error.error || "Failed to reorder books");
-      } else {
-        // Refresh to get latest data
-        try {
-          await onUpdate();
-        } catch (updateError) {
-          console.error("Error in onUpdate:", updateError);
-        }
-      }
-    } catch (error) {
-      // Revert on error
-      setLocalBooks(books);
-      console.error("Reorder error:", error);
-      alert("Failed to reorder books");
-    }
-  };
-
-  const handleDragEnd = () => {
-    setDraggedBookId(null);
-    setDragOverIndex(null);
-    // Reset the flag after a short delay to prevent click after drag
-    setTimeout(() => {
-      justDraggedRef.current = false;
-    }, 200);
-  };
-
-  // Create array of 4 slots (books + placeholders) - only if canEdit
-  const slots = React.useMemo(() => {
-    if (!canEdit) {
-      return localBooks; // For non-owners, just show existing books
-    }
-    const result: (ProfileBook | null)[] = [...localBooks];
-    while (result.length < 4) {
-      result.push(null); // null represents an empty slot
-    }
-    return result;
-  }, [localBooks, canEdit]);
-
-  // Show banner if no books and can't edit
-  if (!canEdit && books.length === 0) {
-    return (
-      <section className="space-y-4">
-        <div>
-          <h3 className="text-xl font-semibold text-foreground">{title}</h3>
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
-        </div>
-        <div className="flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center">
-          <p className="text-lg font-semibold text-foreground">They didn&apos;t select yet</p>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="space-y-4">
-      <div>
-        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
-        <p className="text-sm text-muted-foreground">{subtitle}</p>
-      </div>
-      <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
-        {(() => {
-          const spinnerIndex = isAdding ? slots.findIndex((s) => s === null) : -1;
-          return slots.map((book, index) => {
-          if (!book && index === spinnerIndex) {
-            return (
-              <div key={`adding-${index}`} className="relative flex w-[180px] flex-shrink-0">
-                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-3xl border border-border bg-muted/20 flex items-center justify-center">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted-foreground border-t-foreground" />
-                </div>
-              </div>
-            );
-          }
-          if (book) {
-            const isDragging = draggedBookId === book.id;
-            const isDragOver = dragOverIndex === index;
-
-            return (
-              <div
-                key={book.id}
-                draggable={canEdit}
-                onDragStart={(e) => handleDragStart(e, book.id)}
-                onDragOver={(e) => handleDragOver(e, index)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, index)}
-                onDragEnd={handleDragEnd}
-                className={`group relative flex w-[180px] flex-shrink-0 transition-all ${isDragging ? "opacity-50 scale-95" : ""
-                  } ${isDragOver ? "scale-105" : ""} ${canEdit ? "cursor-move" : ""}`}
-              >
-                <FavoriteBookCard
-                  cover={book.cover}
-                  title={book.title}
-                  onClick={() => {
-                    if (!justDraggedRef.current) {
-                      router.push(`/b/${book.id}`);
-                    }
-                  }}
-                  onRemove={canEdit ? () => handleRemoveBook(book.id) : undefined}
-                  isRemoving={canEdit ? isRemoving === book.id : undefined}
-                />
-                {isDragOver && canEdit && (
-                  <div className="absolute inset-0 border-2 border-primary rounded-3xl pointer-events-none z-10" />
-                )}
-              </div>
-            );
-          } else {
-            // Empty slot - show plus sign (only if canEdit)
-            if (!canEdit) return null;
-            const isDragOver = dragOverIndex === index;
-            return (
-              <div
-                key={`empty-${index}`}
-                onDragOver={(e) => handleDragOver(e, index)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, index)}
-                className={`group relative flex w-[180px] flex-shrink-0 ${isDragOver ? "scale-105" : ""}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBookToReplace(null);
-                    setIsSearchOpen(true);
-                  }}
-                  className="relative aspect-[2/3] w-full overflow-hidden rounded-3xl border-2 border-dashed border-border bg-muted/20 transition-colors hover:bg-muted/40 flex items-center justify-center"
-                >
-                  <Plus className="h-12 w-12 text-muted-foreground group-hover:text-foreground transition-colors" />
-                </button>
-                {isDragOver && draggedBookId && (
-                  <div className="absolute inset-0 border-2 border-primary rounded-3xl pointer-events-none z-10 bg-primary/10" />
-                )}
-              </div>
-            );
-          }
-        });
-        })()}
-      </div>
-      {canEdit && (
-        <FavoriteBookSearchDialog
-          open={isSearchOpen}
-          onOpenChange={(open) => {
-            setIsSearchOpen(open);
-            if (!open) {
-              setBookToReplace(null);
-            }
-          }}
-          onBookSelect={(book) => handleAddBook(book, bookToReplace || undefined)}
-          currentBooks={books.map(b => b.id)}
-        />
-      )}
-    </section>
-  );
-}
-
-function BookshelfSection({
-  books,
-  page,
-  pageSize,
-  onPageChange,
-  isMobile = false,
-}: {
-  books: BookshelfBook[];
-  page: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
-  isMobile?: boolean;
-}) {
-  const router = useRouter();
-  const totalPages = Math.ceil(books.length / pageSize);
-  const startIndex = (page - 1) * pageSize;
-  const endIndex = startIndex + pageSize;
-  const paginatedBooks = books.slice(startIndex, endIndex);
-
-  const handleBookClick = React.useCallback((book: BookshelfBook) => {
-    router.push(`/b/${book.id}`);
-  }, [router]);
-
-  if (books.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center">
-        <p className="text-lg font-semibold text-foreground">No books yet</p>
-        <p className="mt-2 text-sm text-muted-foreground">Books marked as read will appear here.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className={cn(
-        "grid gap-4",
-        isMobile ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3"
-      )}>
-        {paginatedBooks.map((book) => (
-          <div
-            key={book.id}
-            onClick={() => handleBookClick(book)}
-            className={cn(
-              "group rounded-lg border border-border/70 bg-card shadow-sm transition-shadow hover:shadow-md cursor-pointer overflow-hidden",
-              isMobile ? "flex flex-col" : "flex gap-3 p-3"
-            )}
-          >
-            <div className={cn(
-              "relative aspect-[2/3] overflow-hidden bg-muted",
-              isMobile ? "w-full" : "h-20 w-14 flex-shrink-0 rounded-lg"
-            )}>
-              <Image
-                src={book.cover}
-                alt={`${book.title} cover`}
-                fill
-                className="object-cover transition-transform duration-500 group-hover:scale-105"
-                sizes={isMobile ? "50vw" : "56px"}
-                quality={100}
-                unoptimized={book.cover?.includes('isbndb.com') || book.cover?.includes('images.isbndb.com') || book.cover?.includes('covers.isbndb.com') || true}
-              />
-            </div>
-            {isMobile ? (
-              <div className="p-2 space-y-1">
-                <h3 className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                {book.rating ? (
-                  <p className="text-xs text-muted-foreground">
-                    {"★".repeat(book.rating)}
-                    {"☆".repeat(5 - book.rating)}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="flex-1 min-w-0 space-y-1">
-                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                {book.rating ? (
-                  <p className="text-xs text-muted-foreground">
-                    {"★".repeat(book.rating)}
-                    {"☆".repeat(5 - book.rating)}
-                  </p>
-                ) : null}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {totalPages > 1 && (
-        <Pagination>
-          <PaginationContent>
-            <PaginationItem>
-              <PaginationPrevious
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page > 1) onPageChange(page - 1);
-                }}
-                className={page === 1 ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-              <PaginationItem key={pageNum}>
-                <PaginationLink
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onPageChange(pageNum);
-                  }}
-                  isActive={page === pageNum}
-                >
-                  {pageNum}
-                </PaginationLink>
-              </PaginationItem>
-            ))}
-            <PaginationItem>
-              <PaginationNext
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page < totalPages) onPageChange(page + 1);
-                }}
-                className={page === totalPages ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-      )}
-    </div>
-  );
-}
-
-function LikesSection({
-  books,
-  page,
-  pageSize,
-  onPageChange,
-  isMobile = false,
-}: {
-  books: LikedBook[];
-  page: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
-  isMobile?: boolean;
-}) {
-  const router = useRouter();
-  const totalPages = Math.ceil(books.length / pageSize);
-  const startIndex = (page - 1) * pageSize;
-  const endIndex = startIndex + pageSize;
-  const paginatedBooks = books.slice(startIndex, endIndex);
-
-  const handleBookClick = React.useCallback((book: LikedBook) => {
-    router.push(`/b/${book.id}`);
-  }, [router]);
-
-  if (books.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center">
-        <p className="text-lg font-semibold text-foreground">No liked books yet</p>
-        <p className="mt-2 text-sm text-muted-foreground">Books marked as liked will appear here.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className={cn(
-        "grid gap-4",
-        isMobile ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3"
-      )}>
-        {paginatedBooks.map((book) => (
-          <div
-            key={book.id}
-            onClick={() => handleBookClick(book)}
-            className={cn(
-              "group rounded-lg border border-border/70 bg-card shadow-sm transition-shadow hover:shadow-md cursor-pointer overflow-hidden",
-              isMobile ? "flex flex-col" : "flex gap-3 p-3"
-            )}
-          >
-            <div className={cn(
-              "relative aspect-[2/3] overflow-hidden bg-muted",
-              isMobile ? "w-full" : "h-20 w-14 flex-shrink-0 rounded-lg"
-            )}>
-              <Image
-                src={book.cover}
-                alt={`${book.title} cover`}
-                fill
-                className="object-cover transition-transform duration-500 group-hover:scale-105"
-                sizes={isMobile ? "50vw" : "56px"}
-                quality={100}
-                unoptimized={book.cover?.includes('isbndb.com') || book.cover?.includes('images.isbndb.com') || book.cover?.includes('covers.isbndb.com') || true}
-              />
-            </div>
-            {isMobile ? (
-              <div className="p-2 space-y-1">
-                <h3 className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                {book.reason ? <p className="text-xs text-muted-foreground/80 line-clamp-1">{book.reason}</p> : null}
-              </div>
-            ) : (
-              <div className="flex-1 min-w-0 space-y-1">
-                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                {book.reason ? <p className="text-xs text-muted-foreground/80 line-clamp-1">{book.reason}</p> : null}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {totalPages > 1 && (
-        <Pagination>
-          <PaginationContent>
-            <PaginationItem>
-              <PaginationPrevious
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page > 1) onPageChange(page - 1);
-                }}
-                className={page === 1 ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-              <PaginationItem key={pageNum}>
-                <PaginationLink
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onPageChange(pageNum);
-                  }}
-                  isActive={page === pageNum}
-                >
-                  {pageNum}
-                </PaginationLink>
-              </PaginationItem>
-            ))}
-            <PaginationItem>
-              <PaginationNext
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page < totalPages) onPageChange(page + 1);
-                }}
-                className={page === totalPages ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-      )}
-    </div>
-  );
-}
-
-function TbrSection({
-  books,
-  page,
-  pageSize,
-  onPageChange,
-  isMobile = false,
-  username,
-}: {
-  books: TbrBook[];
-  page: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
-  isMobile?: boolean;
-  username?: string;
-}) {
-  const router = useRouter();
-  const totalPages = Math.ceil(books.length / pageSize);
-  const startIndex = (page - 1) * pageSize;
-  const endIndex = startIndex + pageSize;
-  const paginatedBooks = books.slice(startIndex, endIndex);
-
-  // Store reading progress for each book
-  const [readingProgress, setReadingProgress] = React.useState<Record<string, { pagesRead: number; totalPages: number }>>({});
-
-  // Dependency key includes both IDs and pagesRead values so the effect re-runs
-  // when pagesRead is overlaid from the Go backend onto an already-rendered list.
-  const bookProgressKey = paginatedBooks.map((book) => {
-    const bw = book as TbrBookWithIds;
-    const id = bw.bookId || bw.isbndbId || bw.openLibraryId || book.id;
-    return `${id}:${bw.pagesRead || 0}`;
-  }).filter(Boolean).sort().join(',');
-
-  // Populate readingProgress state for each book that has pagesRead > 0.
-  // Go-sourced books already carry totalPages; for others we fetch /api/books.
-  React.useEffect(() => {
-    if (!username || paginatedBooks.length === 0) return;
-
-    const fetchTotalPages = async () => {
-      const progressMap: Record<string, { pagesRead: number; totalPages: number }> = {};
-      let hasUpdates = false;
-
-      for (const book of paginatedBooks) {
-        const bookWithIds = book as TbrBookWithIds;
-        const bookId = bookWithIds.bookId || bookWithIds.isbndbId || bookWithIds.openLibraryId || book.id;
-        if (!bookId) continue;
-
-        const pagesRead = bookWithIds.pagesRead || 0;
-        if (pagesRead === 0) continue;
-
-        // Use totalPages from the book object if Go already provided it.
-        const inlineTotalPages = (bookWithIds as TbrBookWithIds & { totalPages?: number }).totalPages || 0;
-        if (inlineTotalPages > 0) {
-          progressMap[bookId] = { pagesRead, totalPages: inlineTotalPages };
-          hasUpdates = true;
-          continue;
-        }
-
-        // Already cached with a real totalPages — just refresh pagesRead.
-        if (readingProgress[bookId]?.totalPages) {
-          progressMap[bookId] = { pagesRead, totalPages: readingProgress[bookId].totalPages };
-          hasUpdates = true;
-          continue;
-        }
-
-        // Fall back to fetching the book page for totalPages.
-        try {
-          let totalPages = 0;
-          const idToTry = bookWithIds.isbndbId || bookWithIds.openLibraryId || book.id;
-          if (idToTry) {
-            const bookResponse = await fetch(`/api/books/${encodeURIComponent(idToTry)}`);
-            if (bookResponse.ok) {
-              const bookData = await bookResponse.json();
-              totalPages = bookData.volumeInfo?.pageCount || 0;
-            }
-          }
-          progressMap[bookId] = { pagesRead, totalPages };
-          hasUpdates = true;
-        } catch {
-          // non-critical
-        }
-      }
-
-      if (hasUpdates) {
-        setReadingProgress((prev) => ({ ...prev, ...progressMap }));
-      }
-    };
-
-    fetchTotalPages();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [username, bookProgressKey]);
-
-  type TbrBookWithIds = TbrBook & {
-    isbndbId?: string;
-    openLibraryId?: string;
-    bookId?: string;
-    pagesRead?: number;
-    totalPages?: number;
-  };
-  const handleBookClick = React.useCallback((book: TbrBook) => {
-    router.push(`/b/${book.id}`);
-  }, [router]);
-
-  if (books.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center">
-        <p className="text-lg font-semibold text-foreground">No to-be-read books yet</p>
-        <p className="mt-2 text-sm text-muted-foreground">Books you save to read next will appear here.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold text-foreground">The procrastination wall</h2>
-        <p className="text-sm text-muted-foreground">All the books waiting to be read</p>
-      </div>
-      <div className={cn(
-        "grid gap-4",
-        isMobile ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3"
-      )}>
-        {paginatedBooks.map((book) => {
-          const bookWithIds = book as TbrBookWithIds;
-          const bookId = bookWithIds.bookId?.toString() || book.id;
-          // Use pagesRead from book data if available, otherwise from readingProgress state
-          const bookPagesRead = bookWithIds.pagesRead || 0;
-          const progress = readingProgress[bookId] || (bookPagesRead > 0 ? { pagesRead: bookPagesRead, totalPages: 0 } : null);
-
-          return (
-            <div
-              key={book.id}
-              onClick={() => handleBookClick(book)}
-              className={cn(
-                "group rounded-lg border border-border/70 bg-card shadow-sm transition-shadow hover:shadow-md cursor-pointer overflow-hidden relative",
-                isMobile ? "flex flex-col" : "flex gap-3 p-3 items-center"
-              )}
-            >
-              <div className={cn(
-                "relative aspect-[2/3] overflow-hidden bg-muted",
-                isMobile ? "w-full" : "h-20 w-14 flex-shrink-0 rounded-lg"
-              )}>
-                <Image
-                  src={book.cover}
-                  alt={`${book.title} cover`}
-                  fill
-                  className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  sizes={isMobile ? "50vw" : "56px"}
-                  quality={100}
-                  unoptimized={book.cover?.includes('isbndb.com') || book.cover?.includes('images.isbndb.com') || book.cover?.includes('covers.isbndb.com') || true}
-                />
-              </div>
-              {isMobile ? (
-                <div className="p-2 space-y-1 relative">
-                  <h3 className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                  <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                  <p className="text-xs text-muted-foreground/80">{book.addedOn}</p>
-                  {book.urgency ? (
-                    <p className="text-xs font-semibold text-muted-foreground">{book.urgency}</p>
-                  ) : null}
-                  {/* Reading progress for mobile - show at bottom right */}
-                  {progress && progress.pagesRead > 0 && (
-                    <div className="absolute bottom-2 right-2">
-                      <div className="relative">
-                        {progress.totalPages > 0 ? (
-                          <ReadingProgressCompact
-                            totalPages={progress.totalPages}
-                            pagesRead={progress.pagesRead}
-                            size={40}
-                            strokeWidth={4}
-                          />
-                        ) : (
-                          <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                            {progress.pagesRead}p
-                          </span>
-                        )}
-                        {/* Hover tooltip */}
-                        <div className="absolute bottom-full right-0 mb-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
-                          <div className="bg-background border border-border rounded-lg p-2 shadow-lg whitespace-nowrap">
-                            <div className="text-xs font-semibold text-foreground">
-                              {progress.pagesRead}{progress.totalPages > 0 ? ` / ${progress.totalPages}` : ''} pages read
-                            </div>
-                            {progress.totalPages > 0 && (
-                              <div className="text-xs text-muted-foreground">
-                                {Math.round((progress.pagesRead / progress.totalPages) * 100)}% complete
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight">{book.title}</h3>
-                    <p className="text-xs text-muted-foreground truncate">{book.author}</p>
-                    <p className="text-xs text-muted-foreground/80">{book.addedOn}</p>
-                    {book.urgency ? (
-                      <p className="text-xs font-semibold text-muted-foreground">{book.urgency}</p>
-                    ) : null}
-                  </div>
-                  {/* Reading progress for desktop - always visible on right */}
-                  {progress && progress.pagesRead > 0 && (
-                    <div className="flex-shrink-0 relative">
-                      {progress.totalPages > 0 ? (
-                        <ReadingProgressCompact
-                          totalPages={progress.totalPages}
-                          pagesRead={progress.pagesRead}
-                          size={50}
-                          strokeWidth={5}
-                        />
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground">
-                          {progress.pagesRead}p
-                        </span>
-                      )}
-                      {/* Hover tooltip */}
-                      <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20 whitespace-nowrap">
-                        <div className="bg-background border border-border rounded-lg p-2 shadow-lg">
-                          <div className="text-xs font-semibold text-foreground">
-                            {progress.pagesRead}{progress.totalPages > 0 ? ` / ${progress.totalPages}` : ''} pages read
-                          </div>
-                          {progress.totalPages > 0 && (
-                            <div className="text-xs text-muted-foreground">
-                              {Math.round((progress.pagesRead / progress.totalPages) * 100)}% complete
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {totalPages > 1 && (
-        <Pagination>
-          <PaginationContent>
-            <PaginationItem>
-              <PaginationPrevious
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page > 1) onPageChange(page - 1);
-                }}
-                className={page === 1 ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-              <PaginationItem key={pageNum}>
-                <PaginationLink
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onPageChange(pageNum);
-                  }}
-                  isActive={page === pageNum}
-                >
-                  {pageNum}
-                </PaginationLink>
-              </PaginationItem>
-            ))}
-            <PaginationItem>
-              <PaginationNext
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (page < totalPages) onPageChange(page + 1);
-                }}
-                className={page === totalPages ? "pointer-events-none opacity-50" : ""}
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-      )}
-    </div>
-  );
-}
-
-function ListCard({
-  list,
-  canEdit,
-  username,
-  onListDeleted,
-}: {
-  list: ReadingList;
-  canEdit: boolean;
-  username: string;
-  onListDeleted?: () => void;
-}) {
-  const router = useRouter();
-  const [isDropdownOpen, setIsDropdownOpen] = React.useState(false);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
-  const [isDeleting, setIsDeleting] = React.useState(false);
-  const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false);
-  const [editListName, setEditListName] = React.useState(list.title);
-  const [editIsSecret, setEditIsSecret] = React.useState(false);
-  const [isUpdating, setIsUpdating] = React.useState(false);
-
-  // Check if this is a saved list (has "from @" in description)
-  const isSavedList = list.description?.includes("from @") || false;
-
-  // User can only edit if they own the list AND it's not a saved list
-  const canEditList = canEdit && !isSavedList;
-
-  const handleDeleteList = async () => {
-    if (!list || !username || !list.id || isDeleting) return;
-
-    try {
-      setIsDeleting(true);
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/lists/${list.id}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        toast.success("List deleted successfully!");
-        setIsDeleteDialogOpen(false);
-        if (onListDeleted) {
-          onListDeleted();
-        }
-      } else {
-        const error = await response.json().catch(() => ({}));
-        toast.error(error.error || "Failed to delete list");
-      }
-    } catch (err) {
-      console.error("Error deleting list:", err);
-      toast.error("Failed to delete list");
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const handleEditList = async () => {
-    if (!list || !username || !list.id || !editListName.trim() || isUpdating) return;
-
-    try {
-      setIsUpdating(true);
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/lists/${list.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editListName.trim(),
-          isPublic: !editIsSecret,
-        }),
-      });
-
-      if (response.ok) {
-        toast.success("List updated successfully!");
-        setIsEditDialogOpen(false);
-        if (onListDeleted) {
-          onListDeleted(); // Refresh the list
-        }
-      } else {
-        const error = await response.json().catch(() => ({}));
-        toast.error(error.error || "Failed to update list");
-      }
-    } catch (err) {
-      console.error("Error updating list:", err);
-      toast.error("Failed to update list");
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  // Update edit form when list changes
-  React.useEffect(() => {
-    setEditListName(list.title);
-    // Check if list is secret based on description or other indicators
-    // For now, default to false (public)
-    setEditIsSecret(false);
-  }, [list.title]);
-
-  // Get first 3 books for display
-  const displayBooks = list.books?.slice(0, 3) || [];
-  type ListBook = {
-    volumeInfo?: {
-      imageLinks?: {
-        thumbnail?: string;
-        smallThumbnail?: string;
-        medium?: string;
-        large?: string;
-      };
-    };
-    cover?: string;
-  };
-  const getBookCover = (book: ListBook) => {
-    if (book?.cover) return book.cover;
-    if ((book as { thumbnail?: string })?.thumbnail) return (book as { thumbnail?: string }).thumbnail!;
-    if (book?.volumeInfo?.imageLinks?.thumbnail) return book.volumeInfo.imageLinks.thumbnail;
-    if (book?.volumeInfo?.imageLinks?.smallThumbnail) return book.volumeInfo.imageLinks.smallThumbnail;
-    if (book?.volumeInfo?.imageLinks?.medium) return book.volumeInfo.imageLinks.medium;
-    if (book?.volumeInfo?.imageLinks?.large) return book.volumeInfo.imageLinks.large;
-    return null;
-  };
-
-  return (
-    <div
-      className="group flex flex-col gap-3 rounded-lg border border-border/70 bg-card p-3 shadow-sm transition-shadow hover:shadow-md cursor-pointer"
-      onClick={() => {
-        router.push(`/u/${username}/lists/${list.id}`);
-      }}
-    >
-      {/* Always 3 slots: real covers for books that exist, placeholders for the rest */}
-      <div className="grid grid-cols-3 gap-1.5">
-        {[0, 1, 2].map((index) => {
-          const book = displayBooks[index];
-          const cover = book ? getBookCover(book) : null;
-          return (
-            <div key={index} className="relative aspect-[2/3] overflow-hidden rounded-sm bg-muted/50">
-              {cover && (
-                <Image
-                  src={cover}
-                  alt={`Book ${index + 1}`}
-                  fill
-                  className="object-cover"
-                  sizes="(max-width: 640px) 33vw, 120px"
-                  quality={100}
-                  unoptimized
-                  onError={(e) => {
-                    const target = e.target as HTMLImageElement;
-                    if (target?.parentElement) target.style.display = "none";
-                  }}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* List Info */}
-      <div className="flex-1 min-w-0 space-y-1 relative">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight">{list.title}</h3>
-            <p className="text-xs text-muted-foreground truncate">
-              {list.booksCount} {list.booksCount === 1 ? "book" : "books"} • {list.updatedAgo}
-            </p>
-          </div>
-          {canEditList && (
-            <Dropdown.Root isOpen={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
-              <Dropdown.Trigger
-                data-dropdown-trigger
-                className="flex-shrink-0 rounded-lg p-1 transition hover:bg-foreground/5"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsDropdownOpen(!isDropdownOpen);
-                }}
-              >
-                <MoreVertical className="size-4 text-muted-foreground" />
-              </Dropdown.Trigger>
-              <Dropdown.Popover align="start">
-                <Dropdown.Menu>
-                  <Dropdown.Item
-                    label="Edit list name"
-                    icon={Edit}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDropdownOpen(false);
-                      setIsEditDialogOpen(true);
-                    }}
-                  />
-                  <Dropdown.Separator />
-                  <Dropdown.Item
-                    label="Delete list"
-                    icon={Trash2}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDropdownOpen(false);
-                      setIsDeleteDialogOpen(true);
-                    }}
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:ring-destructive [&_svg]:text-destructive"
-                  />
-                </Dropdown.Menu>
-              </Dropdown.Popover>
-            </Dropdown.Root>
-          )}
-        </div>
-      </div>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <DialogContent className="max-w-md p-0 sm:rounded-2xl">
-          <div className="p-6">
-            {/* Warning Icon */}
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-              <AlertTriangle className="h-6 w-6 text-destructive" />
-            </div>
-
-            <DialogHeader className="space-y-2 text-left">
-              <DialogTitle className="text-2xl font-semibold">Delete list?</DialogTitle>
-            </DialogHeader>
-
-            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-              This will permanently delete <span className="font-medium text-foreground">&quot;{list?.title}&quot;</span> from your profile and remove it from anyone who saved it. This action cannot be undone.
-            </p>
-
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setIsDeleteDialogOpen(false)}
-                className="flex-1 font-medium"
-                disabled={isDeleting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleDeleteList();
-                }}
-                className="flex-1 font-medium shadow-sm"
-                disabled={isDeleting}
-              >
-                {isDeleting ? (
-                  <>
-                    <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                    Deleting...
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete List
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit List Dialog */}
-      <Dialog
-        open={isEditDialogOpen}
-        onOpenChange={(open) => {
-          setIsEditDialogOpen(open);
-        }}
-      >
-        <DialogContent className="max-w-[90vw] sm:max-w-md p-0 sm:rounded-2xl">
-          <div className="p-4 sm:p-6">
-            <DialogHeader>
-              <DialogTitle className="text-lg sm:text-2xl font-semibold">Edit list</DialogTitle>
-              <DialogDescription className="text-xs sm:text-sm text-muted-foreground">
-                Update your list name and privacy settings
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="mt-3 sm:mt-6 space-y-3 sm:space-y-4">
-              {/* List Name Input */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-list-name" className="text-sm font-medium">
-                  List name
-                </Label>
-                <Input
-                  id="edit-list-name"
-                  placeholder="Name your list"
-                  value={editListName}
-                  onChange={(e) => setEditListName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && editListName.trim()) {
-                      handleEditList();
-                    }
-                  }}
-                  className="w-full focus-visible:border-foreground dark:focus-visible:border-white"
-                  autoFocus
-                />
-              </div>
-
-              {/* Make this list secret */}
-              <div>
-                <div className="flex items-center justify-between rounded-lg border border-border/50 p-2.5 sm:p-4 hover:bg-muted/30 transition-colors cursor-pointer"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditIsSecret(!editIsSecret);
-                  }}
-                >
-                  <div className="flex-1 min-w-0 pr-2">
-                    <Label htmlFor="edit-secret-toggle" className="text-xs sm:text-sm font-medium cursor-pointer">
-                      Make this list secret
-                    </Label>
-                    <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
-                      Only people you share the link with can see this list
-                    </p>
-                  </div>
-                  <Switch
-                    id="edit-secret-toggle"
-                    checked={editIsSecret}
-                    onCheckedChange={setEditIsSecret}
-                  />
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:gap-3 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setIsEditDialogOpen(false);
-                  }}
-                  className="flex-1 font-medium text-sm sm:text-base"
-                  disabled={isUpdating}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleEditList();
-                  }}
-                  className="flex-1 font-medium shadow-sm text-sm sm:text-base"
-                  disabled={isUpdating || !editListName.trim()}
-                >
-                  {isUpdating ? (
-                    <>
-                      <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      Updating...
-                    </>
-                  ) : (
-                    "Save changes"
-                  )}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function ListsCarousel({ lists, canEdit, username, onListCreated, onListDeleted, page, pageSize, onPageChange, isMobile = false }: { lists: ReadingList[]; canEdit: boolean; username: string; onListCreated?: () => void; onListDeleted?: () => void; page: number; pageSize: number; onPageChange: (page: number) => void; isMobile?: boolean }) {
-  const router = useRouter();
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = React.useState(false);
-  const [listName, setListName] = React.useState("");
-  const [isSecret, setIsSecret] = React.useState(false);
-  const [isCreating, setIsCreating] = React.useState(false);
-
-  const resetForm = () => {
-    setListName("");
-    setIsSecret(false);
-  };
-
-  const handleDialogOpenChange = (open: boolean) => {
-    setIsCreateDialogOpen(open);
-    if (!open) {
-      resetForm();
-    }
-  };
-
-
-  const handleCreateList = async () => {
-    if (!listName.trim() || !username) {
-      return;
-    }
-
-    try {
-      setIsCreating(true);
-      const response = await fetch(`/api/users/${encodeURIComponent(username)}/lists`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: listName.trim(),
-          description: "",
-          isPublic: !isSecret,
-          books: [],
-        }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || "Failed to create list");
-      }
-
-      const data = await response.json();
-      const createdList = data?.list ?? data;
-      const listId =
-        createdList?._id ??
-        createdList?.id ??
-        createdList?.list_id ??
-        null;
-
-      // Reset form and close dialog
-      resetForm();
-      setIsCreateDialogOpen(false);
-
-      // Refresh lists
-      if (onListCreated) {
-        onListCreated();
-      }
-
-      // Redirect to list detail page when backend returns an id.
-      if (listId) {
-        router.push(`/u/${username}/lists/${listId}`);
-      } else {
-        console.warn("List created but response did not include an id:", data);
-      }
-    } catch (error) {
-      console.error("Failed to create list:", error);
-      // TODO: Show error toast
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">Lists</h2>
-          <p className="text-sm text-muted-foreground">
-            {canEdit ? "Your curated collections" :
-              <>
-                <span className="italic">{username}</span>&apos;s curated collection
-              </>
-            }
-          </p>
-        </div>
-        {canEdit && (
-          <>
-            <InteractiveHoverButton
-              text="Create list"
-              showIdleAccent={false}
-              invert
-              className="min-w-[120px]"
-              onClick={() => {
-                setIsCreateDialogOpen(true);
-              }}
-            />
-            <Dialog open={isCreateDialogOpen} onOpenChange={handleDialogOpenChange}>
-              <DialogContent className="max-w-md w-[95vw] sm:w-full p-0 sm:rounded-2xl">
-                <div className="p-4 sm:p-6">
-                  <DialogHeader>
-                    <DialogTitle className="text-xl sm:text-2xl font-semibold">Create a list</DialogTitle>
-                  </DialogHeader>
-
-                  {/* List Image Placeholder */}
-                  <div className="mt-4 sm:mt-6 mb-4 sm:mb-6">
-                    <div className="relative w-full rounded-lg bg-muted/40 border border-border/60 overflow-hidden">
-                      <div className="aspect-[4/3] flex items-center justify-center">
-                        <div className="grid grid-cols-2 gap-1.5 w-full h-full p-2 sm:p-2.5">
-                          <div className="bg-muted/50 rounded-sm"></div>
-                          <div className="bg-muted/50 rounded-sm"></div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* List Name Input */}
-                  <div className="space-y-2 mb-4 sm:mb-6">
-                    <Label htmlFor="list-name" className="text-sm font-medium">
-                      List name
-                    </Label>
-                    <Input
-                      id="list-name"
-                      placeholder="Name your list"
-                      value={listName}
-                      onChange={(e) => setListName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && listName.trim()) {
-                          handleCreateList();
-                        }
-                      }}
-                      className="w-full focus-visible:border-foreground dark:focus-visible:border-white"
-                      autoFocus
-                    />
-                  </div>
-
-                  {/* Make this list secret */}
-                  <div className="mb-4">
-                    <div className="flex items-center justify-between rounded-lg border border-border/50 p-3 sm:p-4 hover:bg-muted/30 transition-colors cursor-pointer"
-                      onClick={() => setIsSecret(!isSecret)}
-                    >
-                      <div className="flex-1 min-w-0 pr-2">
-                        <Label htmlFor="secret-toggle" className="text-sm font-medium cursor-pointer">
-                          Make this list secret
-                        </Label>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Only people you share the link with can see this list
-                        </p>
-                      </div>
-                      <Switch
-                        id="secret-toggle"
-                        checked={isSecret}
-                        onCheckedChange={setIsSecret}
-                      />
-                    </div>
-                  </div>
-
-
-                  {/* Create Button */}
-                  <Button
-                    onClick={handleCreateList}
-                    disabled={!listName.trim() || isCreating}
-                    variant={listName.trim() ? "default" : "secondary"}
-                    className="w-full h-10 sm:h-11 text-sm sm:text-base font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isCreating ? "Creating..." : "Create"}
-                  </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
-
-          </>
-        )}
-      </div>
-      {lists.length === 0 ? (
-        <EmptyState
-          title={canEdit ? "No lists yet" : "No public lists"}
-          description={
-            canEdit
-              ? "A list is the one thing here you write for other people. Books that changed you, comfort reads, anything."
-              : "This reader hasn't published any lists yet."
-          }
-          actionLabel={canEdit ? "Make a list" : undefined}
-          actionHref={canEdit ? "/lists" : undefined}
-        />
-      ) : (
-        <>
-          <div className={cn(
-            "grid gap-4",
-            isMobile ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3"
-          )}>
-            {lists.slice((page - 1) * pageSize, page * pageSize).map((list) => (
-              <ListCard key={list.id} list={list} canEdit={canEdit} username={username} onListDeleted={onListDeleted} />
-            ))}
-          </div>
-          {Math.ceil(lists.length / pageSize) > 1 && (
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (page > 1) onPageChange(page - 1);
-                    }}
-                    className={page === 1 ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-                {Array.from({ length: Math.ceil(lists.length / pageSize) }, (_, i) => i + 1).map((pageNum) => (
-                  <PaginationItem key={pageNum}>
-                    <PaginationLink
-                      href="#"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onPageChange(pageNum);
-                      }}
-                      isActive={page === pageNum}
-                    >
-                      {pageNum}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (page < Math.ceil(lists.length / pageSize)) onPageChange(page + 1);
-                    }}
-                    className={page === Math.ceil(lists.length / pageSize) ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function TabPlaceholder({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-3xl border border-border/70 bg-muted/20 p-12 text-center">
-      <p className="text-lg font-semibold text-foreground">{label}</p>
-      <p className="mt-2 text-sm text-muted-foreground">This tab is coming soon.</p>
-    </div>
+    <EmptyState
+      className="mt-8"
+      title="Sign in to explore this profile"
+      description="You can preview the basics, but you’ll need to sign in to browse shelves, thoughts and lists."
+      actionLabel="Sign in or create account"
+      onAction={onSignIn}
+    />
   );
 }
 
@@ -2453,31 +294,24 @@ function DiarySection({
   isOwnProfile,
   username,
   onRefresh,
-  page,
-  pageSize,
-  onPageChange,
 }: {
   entries: DiaryEntry[];
   isOwnProfile: boolean;
   username: string;
   onRefresh?: () => void | Promise<void>;
-  page: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
 }) {
   const [open, setOpen] = React.useState<{ thought: Thought; compose: boolean } | null>(null);
-
-  const totalPages = Math.ceil(entries.length / pageSize);
-  const paginatedEntries = entries.slice((page - 1) * pageSize, page * pageSize);
+  const [limit, setLimit] = React.useState(THOUGHTS_PAGE);
 
   if (entries.length === 0) {
     return (
       <EmptyState
+        className="mt-8"
         title={isOwnProfile ? "Write your first thought" : "No thoughts yet"}
         description={
           isOwnProfile
             ? "A line about what a book did to you is worth more later than you think. Open any book and write."
-            : "This reader hasn't shared any thoughts yet."
+            : "This reader hasn’t shared any thoughts yet."
         }
         actionLabel={isOwnProfile ? "Find a book" : undefined}
         actionHref={isOwnProfile ? "/search" : undefined}
@@ -2487,58 +321,21 @@ function DiarySection({
 
   return (
     <>
-      <div className="mx-auto max-w-2xl">
-        <div className="border-t border-border/70">
-          {paginatedEntries.map((thought) => (
-            <ThoughtRow
-              // A reposted thought can sit next to the original on the same page.
-              key={`${thought.id}-${thought.repostedBy ? "repost" : "own"}`}
-              thought={thought}
-              onOpen={(t) => setOpen({ thought: t, compose: false })}
-              onContinue={(t) => setOpen({ thought: t, compose: true })}
-              onChange={() => onRefresh?.()}
-            />
-          ))}
-        </div>
-        {totalPages > 1 && (
-          <Pagination className="mt-6">
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (page > 1) onPageChange(page - 1);
-                  }}
-                  className={page === 1 ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                <PaginationItem key={pageNum}>
-                  <PaginationLink
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onPageChange(pageNum);
-                    }}
-                    isActive={page === pageNum}
-                  >
-                    {pageNum}
-                  </PaginationLink>
-                </PaginationItem>
-              ))}
-              <PaginationItem>
-                <PaginationNext
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (page < totalPages) onPageChange(page + 1);
-                  }}
-                  className={page === totalPages ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
+      <div className="cw-fadeUp mt-4 max-w-[820px]">
+        {entries.slice(0, limit).map((thought) => (
+          <ThoughtRow
+            // A reposted thought can sit next to the original on the same page.
+            key={`${thought.id}-${thought.repostedBy ? "repost" : "own"}`}
+            thought={thought}
+            onOpen={(t) => setOpen({ thought: t, compose: false })}
+            onContinue={(t) => setOpen({ thought: t, compose: true })}
+            onChange={() => onRefresh?.()}
+          />
+        ))}
+        {entries.length > limit && (
+          <button type="button" className="cw-btn cw-btn-line mt-8" onClick={() => setLimit((n) => n + THOUGHTS_PAGE)}>
+            Show more · <span className="cw-num">{entries.length - limit}</span>
+          </button>
         )}
       </div>
 
@@ -2556,381 +353,6 @@ function DiarySection({
           }}
         />
       )}
-
-    </>
-  );
-}
-
-function CollaborationRequestCard({
-  activity,
-  onAccept,
-  onReject,
-}: {
-  activity: ActivityEntry;
-  onAccept: (listId: string) => void;
-  onReject: (listId: string) => void;
-}) {
-  console.log("[CollaborationRequestCard] props:", { activity });
-  return (
-    <article
-      key={activity.id}
-      className="flex gap-4 rounded-3xl border border-border/70 bg-background/90 p-4 shadow-sm"
-    >
-      <div className="relative h-24 w-24 overflow-hidden rounded-2xl bg-muted">
-        <Image
-          src={activity.cover}
-          alt={activity.detail}
-          fill
-          className="object-cover"
-          sizes="96px"
-          quality={100}
-          unoptimized={activity.cover?.includes('isbndb.com') || activity.cover?.includes('images.isbndb.com') || activity.cover?.includes('covers.isbndb.com') || true}
-        />
-      </div>
-      <div className="flex flex-1 flex-col justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">{activity.timeAgo}</p>
-          <p className="text-base font-semibold text-foreground">
-            {activity.inviter} {activity.action}
-          </p>
-          <p className="text-sm text-muted-foreground">{activity.detail}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => onAccept(activity.listId!)}>
-            Accept
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => onReject(activity.listId!)}>
-            Reject
-          </Button>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-// ── New rich-profile sub-components ──────────────────────────────────────────
-
-function StatCell({
-  label,
-  value,
-  sub,
-  streak,
-}: {
-  label: string;
-  icon?: string;
-  value: string | number;
-  sub?: string;
-  accent?: boolean;
-  streak?: boolean;
-}) {
-  return (
-    <div className="px-5 py-4 border-l border-border first:border-l-0 min-w-0 overflow-hidden transition-colors hover:bg-muted/30 cursor-default">
-      <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
-        {label}
-      </div>
-      <div className="font-bold text-3xl tracking-tight leading-none text-foreground">
-        {streak ? (
-          <span className="flex items-center gap-1.5">
-            {value}
-            <span className="text-sm font-medium text-muted-foreground">days</span>
-          </span>
-        ) : (
-          value
-        )}
-      </div>
-      {sub && (
-        <div className="text-[11px] text-muted-foreground mt-1">{sub}</div>
-      )}
-    </div>
-  );
-}
-
-function XPRingAvatar({
-  avatar,
-  displayName,
-  xpPct,
-  level,
-  levelName,
-}: {
-  avatar: string;
-  displayName: string;
-  xpPct: number;
-  level: number;
-  levelName: string;
-}) {
-  const r = 66;
-  const C = 2 * Math.PI * r;
-  const initials = displayName
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || "")
-    .join("");
-
-  return (
-    <div className="relative w-[148px] h-[148px]">
-      {/* SVG gradient defs */}
-      <svg width="0" height="0" style={{ position: "absolute" }}>
-        <defs>
-          <linearGradient id="xpRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#b85c38" />
-            <stop offset="100%" stopColor="#a8893f" />
-          </linearGradient>
-        </defs>
-      </svg>
-      {/* Ring SVG */}
-      <svg
-        className="absolute inset-0"
-        viewBox="0 0 148 148"
-        style={{ transform: "rotate(-90deg)" }}
-      >
-        <circle
-          cx="74"
-          cy="74"
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="6"
-          className="text-muted"
-        />
-        <circle
-          cx="74"
-          cy="74"
-          r={r}
-          fill="none"
-          stroke="url(#xpRingGrad)"
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeDasharray={C}
-          strokeDashoffset={C * (1 - xpPct / 100)}
-          style={{ filter: "drop-shadow(0 0 6px rgba(184,92,56,0.3))" }}
-        />
-      </svg>
-      {/* Avatar image */}
-      <div
-        className="absolute rounded-full overflow-hidden border-4 border-background shadow-xl"
-        style={{ inset: "14px" }}
-      >
-        <Image
-          src={avatar}
-          alt={displayName}
-          fill
-          className="object-cover"
-          draggable={false}
-          sizes="120px"
-          unoptimized
-        />
-        {/* Fallback initials if no image loads */}
-        <div
-          className="absolute inset-0 flex items-center justify-center text-white font-black text-3xl"
-          style={{
-            background: "linear-gradient(135deg,#3a7bd5,#1a1a5e)",
-            opacity: 0,
-          }}
-        >
-          {initials}
-        </div>
-      </div>
-      {/* Level badge */}
-      <div
-        className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-background border border-border rounded-full px-2.5 py-1 shadow-lg z-10"
-        style={{ bottom: "-8px" }}
-      >
-        <span
-          className="w-5 h-5 rounded-full flex items-center justify-center bg-foreground text-background font-black text-[10px] flex-shrink-0"
-        >
-          {level}
-        </span>
-        <span className="font-semibold text-[13px] leading-none">{levelName}</span>
-        <span className="font-mono text-[10px] text-muted-foreground font-semibold">L{level}</span>
-      </div>
-    </div>
-  );
-}
-
-// Mirrors CalculateLevel in internal/service/xp_service.go
-function xpAtLevelStart(level: number): number {
-  if (level >= 31) return 12000 + (level - 31) * 500;
-  if (level >= 26) return 8000  + (level - 26) * 800;
-  if (level >= 21) return 5000  + (level - 21) * 600;
-  if (level >= 16) return 3000  + (level - 16) * 400;
-  if (level >= 11) return 1500  + (level - 11) * 300;
-  if (level >= 6)  return 500   + (level - 6)  * 200;
-  return (level - 1) * 100;
-}
-
-function getLevelName(level: number): string {
-  if (level >= 31) return "Living Library";
-  if (level >= 26) return "Legendary Curator";
-  if (level >= 21) return "Grand Archivist";
-  if (level >= 16) return "Literary Scholar";
-  if (level >= 11) return "Bibliophile";
-  if (level >= 6)  return "Avid Reader";
-  return "Beginner Reader";
-}
-
-// All levels 1–35 shown in the dialog
-const ALL_LEVELS = Array.from({ length: 35 }, (_, i) => ({
-  level: i + 1,
-  name: getLevelName(i + 1),
-  xpRequired: xpAtLevelStart(i + 1),
-}));
-
-const XP_ACTIONS = [
-  { label: "Finish a book",          xp: 25 },
-  { label: "Write a diary entry",    xp: 20 },
-  { label: "Log reading progress",   xp: 5 },
-  { label: "Add to TBR",             xp: 2 },
-  { label: "Create a list",          xp: 15 },
-  { label: "Daily open",             xp: 3 },
-  { label: "7-day streak bonus",     xp: 50 },
-  { label: "30-day streak bonus",    xp: 200 },
-];
-
-function LevelsDialog({ open, onClose, currentLevel, totalXp }: {
-  open: boolean;
-  onClose: () => void;
-  currentLevel: number;
-  totalXp: number;
-}) {
-  const formatXp = (n: number) => n.toLocaleString();
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-sm max-h-[85vh] flex flex-col">
-        <DialogHeader>
-          <DialogTitle>Level Progression</DialogTitle>
-          <DialogDescription>XP required to reach each level.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1 mt-1 overflow-y-auto flex-1 pr-1">
-          {ALL_LEVELS.map((l, idx) => {
-            const isCurrent = l.level === currentLevel;
-            const isUnlocked = l.level < currentLevel;
-            const isNext = l.level === currentLevel + 1;
-            const showTierLabel = idx === 0 || ALL_LEVELS[idx - 1].name !== l.name;
-            return (
-              <React.Fragment key={l.level}>
-                {showTierLabel && (
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground pt-2 pb-0.5 px-1">
-                    {l.name}
-                  </div>
-                )}
-                <div
-                  className={`flex items-center gap-3 rounded-lg px-3 py-2 ${
-                    isCurrent
-                      ? "bg-foreground text-background"
-                      : isNext
-                      ? "border border-border bg-muted/40"
-                      : isUnlocked
-                      ? ""
-                      : "opacity-50"
-                  }`}
-                >
-                  <span
-                    className={`w-7 h-7 rounded-full flex items-center justify-center font-black text-sm flex-shrink-0 ${
-                      isCurrent
-                        ? "bg-background text-foreground"
-                        : isUnlocked
-                        ? "bg-foreground/15 text-foreground"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {l.level}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className={`font-mono text-[10px] mt-0.5 ${isCurrent ? "text-background/70" : "text-muted-foreground"}`}>
-                      {formatXp(l.xpRequired)} XP
-                    </div>
-                  </div>
-                  {isCurrent && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-background/70">Current</span>
-                  )}
-                  {isNext && (
-                    <span className="text-[10px] font-semibold text-muted-foreground">{formatXp(l.xpRequired - totalXp)} to go</span>
-                  )}
-                  {isUnlocked && (
-                    <span className="text-[10px] text-muted-foreground">✓</span>
-                  )}
-                </div>
-              </React.Fragment>
-            );
-          })}
-        </div>
-        <div className="mt-3 pt-3 border-t border-border">
-          <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">How to earn XP</div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-            {XP_ACTIONS.map((a) => (
-              <div key={a.label} className="flex justify-between text-[11px]">
-                <span className="text-muted-foreground truncate pr-1">{a.label}</span>
-                <span className="font-mono font-semibold text-foreground flex-shrink-0">+{a.xp}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function LevelProgressCard({
-  level,
-  levelName,
-  totalXp,
-  xpPct,
-  xpToNext,
-  nextLevelName,
-}: {
-  level: number;
-  levelName: string;
-  totalXp: number;
-  xpPct: number;
-  xpToNext: number;
-  nextLevelName: string;
-}) {
-  const [showLevels, setShowLevels] = React.useState(false);
-  const formatXp = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-  return (
-    <>
-      <LevelsDialog
-        open={showLevels}
-        onClose={() => setShowLevels(false)}
-        currentLevel={level}
-        totalXp={totalXp}
-      />
-      <div className="bg-card border border-border rounded-xl p-4">
-        <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Level progress</div>
-        <div className="flex items-center gap-2.5 mb-3">
-          <span
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-foreground text-background font-black text-sm flex-shrink-0"
-          >
-            {level}
-          </span>
-          <div className="flex-1 min-w-0">
-            <div className="font-semibold text-[15px] leading-tight">{levelName}</div>
-            <div className="font-mono text-[10px] text-muted-foreground font-semibold mt-0.5">Level {level} · {formatXp(totalXp)} XP</div>
-          </div>
-        </div>
-        <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2 relative">
-          <div
-            className="h-full rounded-full relative overflow-hidden"
-            style={{
-              width: `${Math.min(xpPct, 100)}%`,
-              background: "var(--foreground)",
-            }}
-          />
-        </div>
-        <div className="flex justify-between font-mono text-[11px] text-muted-foreground">
-          <strong className="text-foreground font-bold">{formatXp(totalXp)}</strong>
-          <button
-            className="hover:text-foreground transition-colors cursor-pointer bg-transparent border-none p-0 font-mono text-[11px]"
-            onClick={() => setShowLevels(true)}
-          >
-            → next level
-          </button>
-        </div>
-        <div className="text-[11px] text-muted-foreground mt-2 text-center">
-          <strong className="text-foreground font-semibold">{formatXp(xpToNext)} XP</strong>{" "}to{" "}
-          <strong className="text-foreground font-semibold">{nextLevelName}</strong>
-        </div>
-      </div>
     </>
   );
 }
@@ -2942,26 +364,10 @@ export default function UserProfilePage() {
   const isMobile = useIsMobile();
   const username = typeof params.username === "string" ? params.username : null;
 
-  // Check if tab is specified in URL params
-  const tabFromUrl = searchParams.get("tab");
-  let initialTab: DockLabel = "Overview";
-  if (tabFromUrl === "Activity") {
-    initialTab = "Activity" as DockLabel;
-  } else if (tabFromUrl && dockLabels.includes(tabFromUrl as (typeof dockLabels)[number])) {
-    initialTab = tabFromUrl as DockLabel;
-  }
-
-  const [activeTab, setActiveTab] = React.useState<DockLabel>(initialTab);
-  const [activityView, setActivityView] = React.useState<ActivityView>("Friends");
+  const [activeTab, setActiveTab] = React.useState<Tab>(() => tabFromParam(searchParams.get("tab")) ?? "Finished");
   const [profileData, setProfileData] = React.useState<EditableProfile | null>(null);
   const [activeUsername, setActiveUsername] = React.useState(username || defaultProfile.username);
-  const [linkCopied, setLinkCopied] = React.useState(false);
-  const [bookshelfPage, setBookshelfPage] = React.useState(1);
-  const [likesPage, setLikesPage] = React.useState(1);
-  const [tbrPage, setTbrPage] = React.useState(1);
   const [isEditOpen, setIsEditOpen] = React.useState(false);
-  const [diaryPage, setDiaryPage] = React.useState(1);
-  const [listsPage, setListsPage] = React.useState(1);
   const [isSavingProfile, setIsSavingProfile] = React.useState(false);
   const [profileSaveError, setProfileSaveError] = React.useState<string | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = React.useState(true);
@@ -2974,10 +380,12 @@ export default function UserProfilePage() {
   // Go's own count of finished books. The array above is capped at 100 by the
   // profile route, so it cannot be used as a stat.
   const [booksReadTotal, setBooksReadTotal] = React.useState(0);
+  // Go's total of pages logged (finished books + progress); 0 hides the stat.
+  const [pagesReadTotal, setPagesReadTotal] = React.useState(0);
   const [joinedAt, setJoinedAt] = React.useState<string | null>(null);
   const [likedBooks, setLikedBooks] = React.useState<LikedBook[]>([]);
-  const [tbrBooks, setTbrBooks] = React.useState<TbrBook[]>([]);
-  const [readingLists, setReadingLists] = React.useState<ReadingList[]>([]);
+  const [tbrBooks, setTbrBooks] = React.useState<WallBook[]>([]);
+  const [readingLists, setReadingLists] = React.useState<ProfileList[]>([]);
   const [diaryEntries, setDiaryEntries] = React.useState<DiaryEntry[]>([]);
 
   // Leaderboard/XP stats (own profile only)
@@ -2994,75 +402,6 @@ export default function UserProfilePage() {
   // Cookie-based streak (own profile only, more accurate than Go backend streak)
   const [cookieStreak, setCookieStreak] = React.useState<number | null>(null);
 
-  // Activities from API
-  const [activities, setActivities] = React.useState<ActivityEntry[]>([]);
-  type ActivityDiaryEntry = {
-    id: string;
-    bookId?: string;
-    bookTitle?: string;
-    bookAuthor?: string;
-    bookCover?: string;
-    content?: string;
-    createdAt?: string;
-    updatedAt?: string;
-    isLiked?: boolean;
-    likesCount?: number;
-    isPrivate?: boolean;
-  };
-  const [selectedActivityDiaryEntry, setSelectedActivityDiaryEntry] = React.useState<ActivityDiaryEntry | null>(null);
-
-  const handleAccept = async (listId: string) => {
-    try {
-      const response = await fetch(`/api/lists/${listId}/collaborators`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user?.id, action: "accept" }),
-      });
-
-      if (response.ok) {
-        setActivities((prev) =>
-          prev.filter(
-            (activity) =>
-              !(
-                activity.type === "collaboration_request" &&
-                activity.listId === listId
-              )
-          )
-        );
-      } else {
-        console.error("Failed to accept collaboration request");
-      }
-    } catch (error) {
-      console.error("Error accepting collaboration request:", error);
-    }
-  };
-
-  const handleReject = async (listId: string) => {
-    try {
-      const response = await fetch(`/api/lists/${listId}/collaborators`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user?.id, action: "reject" }),
-      });
-
-      if (response.ok) {
-        setActivities((prev) =>
-          prev.filter(
-            (activity) =>
-              !(
-                activity.type === "collaboration_request" &&
-                activity.listId === listId
-              )
-          )
-        );
-      } else {
-        console.error("Failed to reject collaboration request");
-      }
-    } catch (error) {
-      console.error("Error rejecting collaboration request:", error);
-    }
-  };
-
   // Thoughts tab: the reader's thoughts and reposts, already newest-first from Go.
   const fetchDiaryEntries = React.useCallback(async (username: string) => {
     try {
@@ -3078,7 +417,7 @@ export default function UserProfilePage() {
 
   // Refresh diary entries when Diary tab is activated
   React.useEffect(() => {
-    if (activeTab === "Diary" && activeUsername) {
+    if (activeTab === "Thoughts" && activeUsername) {
       fetchDiaryEntries(activeUsername);
     }
   }, [activeTab, activeUsername, fetchDiaryEntries]);
@@ -3100,26 +439,20 @@ export default function UserProfilePage() {
 
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
-  // Update activeTab when URL params change, or handle Activity tab
+  // Follow ?tab= changes. Activity (the old TBR tab) always meant the
+  // signed-in reader's own profile, so it still redirects there.
   React.useEffect(() => {
-    const tabFromUrl = searchParams.get("tab");
-    if (tabFromUrl === "Activity") {
-      // Activity tab should always show logged-in user's activity
-      // If we're not on logged-in user's profile, redirect to their profile with Activity tab
-      if (isAuthenticated && user?.username && activeUsername !== user?.username) {
-        // Use router.push instead of window.location.href to avoid potential issues
-        try {
-          router.push(`/u/${encodeURIComponent(user?.username)}?tab=Activity`);
-        } catch (error) {
-          console.error("Failed to navigate to Activity tab:", error);
-        }
-        return;
+    const raw = searchParams.get("tab");
+    if (raw === "Activity" && isAuthenticated && user?.username && activeUsername !== user.username) {
+      try {
+        router.push(`/u/${encodeURIComponent(user.username)}?tab=Activity`);
+      } catch (error) {
+        console.error("Failed to navigate to Activity tab:", error);
       }
-      // Set Activity as active tab (even though it's not in dockLabels, we handle it specially)
-      setActiveTab("Activity" as DockLabel);
-    } else if (tabFromUrl && dockLabels.includes(tabFromUrl as (typeof dockLabels)[number])) {
-      setActiveTab(tabFromUrl as DockLabel);
+      return;
     }
+    const tab = tabFromParam(raw);
+    if (tab) setActiveTab(tab);
   }, [searchParams, isAuthenticated, user?.username, activeUsername, router]);
 
   // Track which username we've loaded to prevent duplicate loads
@@ -3232,6 +565,7 @@ export default function UserProfilePage() {
                 : 0,
             );
             setJoinedAt(typeof data.user.createdAt === "string" ? data.user.createdAt : null);
+            setPagesReadTotal(typeof data.user.totalPagesRead === "number" ? data.user.totalPagesRead : 0);
 
             type BookFromAPI = {
               bookId?: { toString(): string } | string;
@@ -3253,6 +587,7 @@ export default function UserProfilePage() {
               whyNow?: string;
               pagesRead?: number; // Reading progress from API
               progressUpdatedAt?: string | Date;
+              categories?: string[];
             };
             // Transform and set book collections from API
             // Favorite books ("Books that … loves" carousel)
@@ -3285,6 +620,8 @@ export default function UserProfilePage() {
                   format: book.format,
                   rating: book.rating,
                   thoughts: book.thoughts,
+                  // Feeds the "reads mostly …" line.
+                  categories: book.categories,
                 }))
                 .sort((a: BookshelfBook, b: BookshelfBook) => {
                   // Sort by finishedOn date in descending order (newest first)
@@ -3310,7 +647,7 @@ export default function UserProfilePage() {
             setLikedBooks(transformedLiked);
 
             // TBR books
-            const transformedTbr: TbrBook[] = Array.isArray(data.user.tbrBooks)
+            const transformedTbr: WallBook[] = Array.isArray(data.user.tbrBooks)
               ? data.user.tbrBooks.map((book: BookFromAPI, idx: number) => ({
                   id: book.bookId?.toString() || book._id?.toString() || `tbr-${idx}`,
                   bookId: book.bookId?.toString() || book._id?.toString(),
@@ -3327,6 +664,7 @@ export default function UserProfilePage() {
                   urgency: book.urgency,
                   whyNow: book.whyNow,
                   pagesRead: book.pagesRead || 0,
+                  addedAt: isoOrUndefined(book.addedOn),
                 }))
               : [];
             setTbrBooks(transformedTbr);
@@ -3375,6 +713,7 @@ export default function UserProfilePage() {
                     urgency: (entry.tbr_priority as "Soon" | "Eventually" | "This weekend") || undefined,
                     whyNow: entry.tbr_notes as string | undefined,
                     pagesRead: typeof cp === "number" && cp > 0 ? cp : 0,
+                    addedAt: isoOrUndefined(addedAt),
                     totalPages: typeof vi.pageCount === "number" ? vi.pageCount : (flatTotalPages ?? 0),
                   };
                 });
@@ -3422,233 +761,11 @@ export default function UserProfilePage() {
               })
               .catch(() => {/* non-critical */});
 
-            type ReadingListFromAPI = {
-              _id?: { toString(): string } | string;
-              id?: string;
-              title?: string;
-              description?: string;
-              books?: Array<{
-                _id?: { toString(): string } | string;
-                volumeInfo?: {
-                  imageLinks?: {
-                    thumbnail?: string;
-                    smallThumbnail?: string;
-                  };
-                };
-              }>;
-              // Go backend returns the count separately since `books` is not populated
-              // in the user-profile lists endpoint (covers are fetched lazily when a
-              // list is opened).
-              bookCount?: number;
-              cover?: string;
-              updatedAt?: string | Date;
-              createdAt?: string | Date;
-            };
-            // Reading lists
-            const transformedLists: ReadingList[] = Array.isArray(data.user.readingLists)
-              ? data.user.readingLists.map((list: ReadingListFromAPI, idx: number) => {
-                const updatedAt = list.updatedAt ? new Date(list.updatedAt) : new Date(list.createdAt || Date.now());
-                const now = new Date();
-                const diffMs = now.getTime() - updatedAt.getTime();
-                const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-                let updatedAgo = "";
-                if (diffDays === 0) updatedAgo = "Today";
-                else if (diffDays === 1) updatedAgo = "1d";
-                else if (diffDays < 7) updatedAgo = `${diffDays}d`;
-                else if (diffDays < 30) updatedAgo = `${Math.floor(diffDays / 7)}w`;
-                else if (diffDays < 365) updatedAgo = `${Math.floor(diffDays / 30)}mo`;
-                else updatedAgo = `${Math.floor(diffDays / 365)}y`;
-
-                // Get cover from first book if available, otherwise use default
-                let cover = "https://images.unsplash.com/photo-1505691938895-1758d7feb511?w=800&q=80";
-                if (list.cover) {
-                  cover = list.cover;
-                } else if (Array.isArray(list.books) && list.books.length > 0) {
-                  // If books are populated, get cover from first book
-                  const firstBook = list.books[0];
-                  if (firstBook?.volumeInfo?.imageLinks?.thumbnail) {
-                    cover = firstBook.volumeInfo.imageLinks.thumbnail;
-                  } else if (firstBook?.volumeInfo?.imageLinks?.smallThumbnail) {
-                    cover = firstBook.volumeInfo.imageLinks.smallThumbnail;
-                  }
-                }
-
-                // Prefer the server-provided bookCount (from the Go list row) over
-                // books.length, since `books` is not populated on the profile-lists
-                // endpoint — it's fetched separately when a list is opened.
-                const booksCount =
-                  typeof list.bookCount === "number"
-                    ? list.bookCount
-                    : Array.isArray(list.books)
-                      ? list.books.length
-                      : 0;
-
-                return {
-                  id: list._id?.toString() || list.id || `list-${idx}`,
-                  title: list.title || "Untitled List",
-                  booksCount,
-                  updatedAgo,
-                  cover,
-                  description: list.description,
-                  books: Array.isArray(list.books) ? list.books.slice(0, 3) : [], // Store first 3 books for display
-                };
-              })
-              : [];
-            setReadingLists(transformedLists);
+            setReadingLists(Array.isArray(data.user.readingLists) ? data.user.readingLists.map(toReadingList) : []);
 
             // Thoughts arrive already shaped by lib/thoughts (toThought).
             const transformedDiaryEntries: DiaryEntry[] = Array.isArray(data.user.diaryEntries) ? data.user.diaryEntries : [];
             setDiaryEntries(transformedDiaryEntries);
-
-            // Activities
-            // Determine if this is the owner's profile before mapping
-            const isOwnerProfile = isAuthenticated && user?.username === data.user.username;
-
-            console.log("[Profile] Raw recentActivities:", data.user.recentActivities);
-
-            type ActivityFromAPI = {
-              _id?: { toString(): string } | string;
-              type: string;
-              timestamp?: string | Date;
-              bookId?: { toString(): string } | string;
-              bookTitle?: string;
-              bookCover?: string;
-              listId?: string;
-              listName?: string;
-              sharedBy?: { toString(): string } | string;
-              sharedByUsername?: string;
-              userName?: string;
-              rating?: number;
-              review?: string;
-            };
-            // Transform regular activities
-            const transformedActivities: ActivityEntry[] = Array.isArray(data.user.recentActivities)
-              ? data.user.recentActivities.map((activity: ActivityFromAPI, idx: number) => {
-                // Format time ago
-                const activityDate = activity.timestamp ? new Date(activity.timestamp) : new Date();
-                const now = new Date();
-                const diffMs = now.getTime() - activityDate.getTime();
-                const diffMins = Math.floor(diffMs / (1000 * 60));
-                const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-                const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-                let timeAgo = "";
-                if (diffMins < 1) timeAgo = "Just now";
-                else if (diffMins < 60) timeAgo = `${diffMins}m ago`;
-                else if (diffHours < 24) timeAgo = `${diffHours}h ago`;
-                else if (diffDays === 1) timeAgo = "Yesterday";
-                else if (diffDays < 7) timeAgo = `${diffDays}d ago`;
-                else if (diffDays < 30) timeAgo = `${Math.floor(diffDays / 7)}w ago`;
-                else if (diffDays < 365) timeAgo = `${Math.floor(diffDays / 30)}mo ago`;
-                else timeAgo = `${Math.floor(diffDays / 365)}y ago`;
-
-                // Format action based on type
-                let action = "";
-                let detail = "";
-                if (activity.type === "read") {
-                  action = "finished";
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "rated") {
-                  action = `rated ${"★".repeat(activity.rating || 0)}`;
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "liked") {
-                  action = "liked";
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "added_to_list") {
-                  action = "added to list";
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "started_reading") {
-                  action = "started reading";
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "reviewed") {
-                  action = "reviewed";
-                  detail = activity.bookTitle || "a book";
-                } else if (activity.type === "collaboration_request") {
-                  action = "invited you to collaborate on";
-                  detail = activity.listName || "a list";
-                }
-
-                return {
-                  id: activity._id?.toString() || `activity-${idx}`,
-                  name: isOwnerProfile ? "You" : activity.userName || "User",
-                  action,
-                  detail,
-                  timeAgo,
-                  cover: activity.bookCover || DEFAULT_COVER,
-                  type: activity.type,
-                  listId: activity.listId,
-                  listName: activity.listName,
-                  inviter: activity.userName,
-                };
-              })
-              : [];
-
-            // The reader's own thoughts as activity rows. Reposts are someone
-            // else's writing, and follow-ups belong to their thread.
-            const diaryActivities: ActivityEntry[] = Array.isArray(data.user.diaryEntries)
-              ? (data.user.diaryEntries as Thought[]).filter((t) => !t.repostedBy).map((entry) => {
-                // Format time ago
-                const entryDate = entry.updatedAt ? new Date(entry.updatedAt) : (entry.createdAt ? new Date(entry.createdAt) : new Date());
-                const now = new Date();
-                const diffMs = now.getTime() - entryDate.getTime();
-                const diffMins = Math.floor(diffMs / (1000 * 60));
-                const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-                const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-                let timeAgo = "";
-                if (diffMins < 1) timeAgo = "Just now";
-                else if (diffMins < 60) timeAgo = `${diffMins}m ago`;
-                else if (diffHours < 24) timeAgo = `${diffHours}h ago`;
-                else if (diffDays === 1) timeAgo = "Yesterday";
-                else if (diffDays < 7) timeAgo = `${diffDays}d ago`;
-                else if (diffDays < 30) timeAgo = `${Math.floor(diffDays / 7)}w ago`;
-                else if (diffDays < 365) timeAgo = `${Math.floor(diffDays / 30)}mo ago`;
-                else timeAgo = `${Math.floor(diffDays / 365)}y ago`;
-
-                const isGeneralEntry = !entry.bookId && !entry.bookTitle;
-                return {
-                  id: `diary-activity-${entry.id}`,
-                  name: isOwnerProfile ? "You" : data.user.name || "User",
-                  action: isGeneralEntry ? "wrote" : "wrote about",
-                  detail: entry.bookTitle || (isGeneralEntry
-                    ? (entry.subject && entry.subject.trim() ? entry.subject : "a thought")
-                    : "a book"),
-                  timeAgo,
-                  cover: entry.bookCover || DEFAULT_COVER,
-                  type: "diary_entry",
-                  diaryEntryId: entry.id,
-                  bookId: entry.bookId ?? undefined,
-                  bookTitle: entry.bookTitle ?? undefined,
-                  bookAuthor: entry.bookAuthor ?? undefined,
-                  isGeneralEntry,
-                  content: entry.content || "",
-                  createdAt: entry.createdAt ? new Date(entry.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "",
-                  updatedAt: entry.updatedAt ? new Date(entry.updatedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "",
-                  isLiked: entry.isLiked,
-                  likesCount: entry.likesCount,
-                };
-              })
-              : [];
-
-            const allActivities = [...transformedActivities, ...diaryActivities].sort((a, b) => {
-              // Parse timeAgo to get approximate timestamp for sorting
-              // This is a simple heuristic - activities with "Just now" or "m ago" come first
-              const getSortValue = (timeAgo: string) => {
-                if (timeAgo === "Just now") return 0;
-                if (timeAgo.includes("m ago")) return parseInt(timeAgo) || 0;
-                if (timeAgo.includes("h ago")) return parseInt(timeAgo) * 60 || 0;
-                if (timeAgo === "Yesterday") return 1440;
-                if (timeAgo.includes("d ago")) return parseInt(timeAgo) * 1440 || 0;
-                if (timeAgo.includes("w ago")) return parseInt(timeAgo) * 10080 || 0;
-                if (timeAgo.includes("mo ago")) return parseInt(timeAgo) * 43200 || 0;
-                if (timeAgo.includes("y ago")) return parseInt(timeAgo) * 525600 || 0;
-                return 999999;
-              };
-              return getSortValue(a.timeAgo) - getSortValue(b.timeAgo);
-            });
-
-            console.log("[Profile] Transformed and sorted activities:", allActivities);
-            setActivities(allActivities);
 
             // Set follower/following counts
             setFollowersCount(data.user.followersCount || 0);
@@ -3679,7 +796,6 @@ export default function UserProfilePage() {
             setTbrBooks([]);
             setReadingLists([]);
             setDiaryEntries([]);
-            setActivities([]);
           }
         })
         .catch((err) => {
@@ -3964,15 +1080,7 @@ export default function UserProfilePage() {
     } finally {
       setIsSavingProfile(false);
     }
-  }, [profileData, activeUsername, setProfileData]);
-
-  const dockItems = React.useMemo(() => {
-    return dockLabels.map((label) => ({
-      label: tabLabel(label),
-      onClick: () => setActiveTab(label),
-      isActive: activeTab === label,
-    }));
-  }, [activeTab]);
+  }, [activeUsername]);
 
   // Set data attribute for MobileDock to check when edit form opens/closes
   React.useEffect(() => {
@@ -4007,7 +1115,6 @@ export default function UserProfilePage() {
   // booksReadTotal is Go's count of the whole shelf; bookshelfBooks is only the
   // first 100 rows the profile route loads, so it is a floor, never the stat.
   const booksReadStat = booksReadTotal || leaderboardStats?.books_read || bookshelfBooks.length || 0;
-  const diaryEntriesStat = diaryEntries.filter((t) => !t.repostedBy).length || leaderboardStats?.thoughts || 0;
   // XP-within-level using backend's variable thresholds
   const levelStart   = xpAtLevelStart(level);
   const levelEnd     = xpAtLevelStart(level + 1);
@@ -4018,23 +1125,20 @@ export default function UserProfilePage() {
   const _nextTierName = getLevelName(level + 1);
   const nextLevelName = _nextTierName !== levelName ? _nextTierName : `Level ${level + 1}`;
 
+  const header = isMobile ? <Header minimalMobile /> : <HomeLayoutHeader />;
+
   if (isLoadingProfile || !profileData) {
     return (
-      <main className="relative min-h-screen overflow-hidden bg-background">
-        <div className="relative z-10 flex min-h-screen flex-col">
-          {isMobile ? (
-            <Header minimalMobile={isMobile} />
+      <main className="min-h-screen overflow-x-clip bg-background [overflow-anchor:none]">
+        {header}
+        <div className="pt-16">
+          {isLoadingProfile ? (
+            <ProfileSkeleton />
           ) : (
-            <>
-              <HomeLayoutHeader />
-            </>
+            <div className="cw-wrap py-24">
+              <EmptyState title="This profile couldn’t be found" description="Check the username, or try again in a moment." actionLabel="Go home" actionHref="/" />
+            </div>
           )}
-          <div className={cn(
-            "flex flex-1 items-center justify-center px-4 pb-16 pt-20 md:pb-24 md:pt-24",
-            isMobile ? "mt-16" : "mt-16"
-          )}>
-            <BookLoader size="md" speed="fast" loadingText="Loading profile..." />
-          </div>
         </div>
       </main>
     );
@@ -4093,902 +1197,313 @@ export default function UserProfilePage() {
     }
   };
 
-  // Currently reading = TBR books that have pagesRead > 0
-  const currentlyReading = tbrBooks.filter((b) => {
-    const bw = b as TbrBook & { pagesRead?: number };
-    return (bw.pagesRead ?? 0) > 0;
-  });
+  const refreshLists = async () => {
+    try {
+      const response = await fetch(`/api/users/${encodeURIComponent(activeUsername)}/lists`);
+      if (!response.ok) return;
+      const data = await response.json();
+      setReadingLists(Array.isArray(data.lists) ? data.lists.map(toReadingList) : []);
+    } catch (error) {
+      console.error("Failed to refresh lists:", error);
+    }
+  };
 
-  // "Reading now" as a status line in the header, like "listening to…".
-  const nowBook = currentlyReading[0] as (TbrBook & { pagesRead?: number; totalPages?: number }) | undefined;
-  const nowPct = nowBook?.totalPages ? Math.round(((nowBook.pagesRead ?? 0) / nowBook.totalPages) * 100) : null;
-  const readingNowLine = nowBook ? (
-    <a href={`/b/${nowBook.id}`} className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-      <span className="font-mono text-[10px] tracking-[0.18em] uppercase">Reading now</span>
-      <span className="font-semibold text-foreground truncate max-w-[220px]">{nowBook.title}</span>
-      {nowPct != null && <span className="font-mono">{nowPct}%</span>}
-    </a>
-  ) : null;
+  // Reading now = TBR books with logged pages (the Go overlay adds totalPages).
+  const currentlyReading = tbrBooks.filter((b) => (b.pagesRead ?? 0) > 0);
+
+  const displayName = profileData.name || profileData.username;
+  const hasAvatar = !!profileData.avatar && profileData.avatar !== DEFAULT_AVATAR;
+  const showTopFour = !isLocked && (isOwnProfile || favoriteBooks.length > 0);
+  const tabs: { key: Tab; count?: number }[] = [
+    { key: "Finished", count: booksReadStat },
+    { key: "Wall", count: tbrBooks.length },
+    { key: "Liked", count: likedBooks.length },
+    { key: "Lists", count: readingLists.length },
+    { key: "Thoughts", count: diaryEntries.length },
+    ...(isOwnProfile ? [{ key: "Taste" as const }] : []),
+  ];
+  // Taste is the owner's alone; anyone else arriving on ?tab=Taste gets Finished.
+  const tab: Tab = activeTab === "Taste" && !isOwnProfile ? "Finished" : activeTab;
+  const shareText = `Check out ${displayName} on Paperboxd`;
 
   return (
-    <main className="min-h-screen bg-background profile-page">
-      <div className="flex min-h-screen flex-col overflow-x-hidden w-full">
-        {/* Navigation */}
-        {(!isMobile || !isEditOpen) && (
-          isMobile ? (
-            <Header minimalMobile={isMobile} />
-          ) : (
-            <>
-              <HomeLayoutHeader />
-            </>
-          )
-        )}
+    <main className="min-h-screen overflow-x-clip bg-background [overflow-anchor:none]">
+      {(!isMobile || !isEditOpen) && header}
 
-        <div className={cn("flex-1", isMobile ? "mt-16" : "mt-16")}>
-
-          {/* ── HERO ──────────────────────────────────────────────── */}
-          <section className="relative overflow-hidden px-4 md:px-9 pt-10 pb-6">
-            <div className="max-w-5xl mx-auto">
-              {/* Hero inner: avatar-block + identity */}
-              {isMobile ? (
-                /* ── Mobile compact hero ── */
-                <div className="text-center">
-                  {/* Avatar ring (96px on mobile) */}
-                  <div className="relative w-24 h-24 mx-auto mb-3">
-                    <svg
-                      className="absolute inset-0"
-                      viewBox="0 0 96 96"
-                      style={{ transform: "rotate(-90deg)" }}
-                    >
-                      <defs>
-                        <linearGradient id="mobileRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                          <stop offset="0%" stopColor="#b85c38" />
-                          <stop offset="100%" stopColor="#a8893f" />
-                        </linearGradient>
-                      </defs>
-                      <circle cx="48" cy="48" r="42" fill="none" strokeWidth="4" className="stroke-muted" />
-                      <circle
-                        cx="48" cy="48" r="42" fill="none"
-                        stroke="url(#mobileRingGrad)" strokeWidth="4"
-                        strokeLinecap="round"
-                        strokeDasharray={2 * Math.PI * 42}
-                        strokeDashoffset={2 * Math.PI * 42 * (1 - xpPct / 100)}
-                      />
+      <div className="pt-16">
+        <div className="cw-wrap pb-32 md:pb-24">
+          {/* ── Header: who, stats, chips │ Top 4 ── */}
+          <section className={cn("cw-phead", !showTopFour && "cw-phead-solo")}>
+            <div className="flex min-w-0 flex-col gap-[18px]">
+              <span className="cw-av cw-av-lg" style={hasAvatar ? undefined : { background: avatarBg(displayName) }}>
+                {hasAvatar ? (
+                  <Image src={profileData.avatar} alt="" width={96} height={96} unoptimized />
+                ) : (
+                  displayName.charAt(0).toUpperCase()
+                )}
+              </span>
+              <div className="flex flex-col gap-1">
+                <h1 className="cw-h1 break-words">{displayName}</h1>
+                <span className="cw-lead !text-muted-foreground">
+                  @{profileData.username}
+                  {profileData.pronouns?.length ? ` · ${profileData.pronouns.join("/")}` : ""}
+                </span>
+              </div>
+              {profileData.bio && <p className="cw-lead max-w-[560px]">{profileData.bio}</p>}
+              {/* The stats line carries the total, so the identity line is left
+                  with genres, this year's count, or the join date. */}
+              <ReadingIdentity books={bookshelfBooks} booksReadTotal={0} createdAt={joinedAt} className="text-[14.5px]" />
+              <div className="cw-stats">
+                <span>
+                  <b>{booksReadStat.toLocaleString()}</b> {booksReadStat === 1 ? "book" : "books"}
+                </span>
+                {pagesReadTotal > 0 && (
+                  <span>
+                    <b>{pagesReadTotal.toLocaleString()}</b> pages
+                  </span>
+                )}
+                <FollowersFollowingDialog type="followers" username={profileData.username} count={followersCount} isAuthenticated={isAuthenticated} />
+                <FollowersFollowingDialog type="following" username={profileData.username} count={followingCount} isAuthenticated={isAuthenticated} />
+                {isOwnProfile && leaderboardStats?.xp_rank ? (
+                  <span>
+                    <b>#{leaderboardStats.xp_rank}</b> on the leaderboard
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {currentStreak > 0 && (
+                  <span className="cw-streak">
+                    <svg viewBox="0 0 24 24" className="size-[18px]" fill="currentColor" aria-hidden>
+                      <path d="M12 3c.6 3.2 4.8 5 4.8 9.8a4.8 4.8 0 1 1-9.6 0c0-2 .9-3.4 2-4.5.1 1.9.9 3 2 3.3C10.6 8.8 11 6 12 3Z" />
                     </svg>
-                    <div className="absolute rounded-full overflow-hidden border-4 border-background shadow-lg" style={{ inset: "8px" }}>
-                      <Image src={profileData.avatar || DEFAULT_AVATAR} alt={profileData.name} fill className="object-cover" sizes="80px" unoptimized />
-                    </div>
-                  </div>
-                  {/* Level badge */}
-                  {isOwnProfile && (
-                    <div className="inline-flex items-center gap-1.5 bg-background border border-border rounded-full px-2.5 py-1 shadow mb-2">
-                      <span className="w-4 h-4 rounded-full flex items-center justify-center bg-foreground text-background font-black text-[9px]">{level}</span>
-                      <span className="text-xs font-semibold">{levelName} · L{level}</span>
-                    </div>
-                  )}
-                  <h1 className="font-extrabold text-2xl tracking-tight mb-0.5">{profileData.name || profileData.username}</h1>
-                  <div className="text-xs text-muted-foreground mb-2">
-                    @{profileData.username}
-                    {profileData.pronouns?.length ? ` · ${profileData.pronouns.join("/")}` : ""}
-                  </div>
-                  <ReadingIdentity
-                    books={bookshelfBooks}
-                    booksReadTotal={booksReadStat}
-                    createdAt={joinedAt}
-                    className="max-w-xs mx-auto mb-3"
+                    {currentStreak}-day streak
+                  </span>
+                )}
+                {totalXp > 0 && (
+                  <LevelChip
+                    level={level}
+                    levelName={levelName}
+                    totalXp={totalXp}
+                    xpPct={xpPct}
+                    xpToNext={xpToNext}
+                    nextLevelName={nextLevelName}
                   />
-                  {isOwnProfile && <TasteDashboard className="mb-3 text-left" />}
-                  {profileData.bio && (
-                    <p className="italic text-sm text-muted-foreground max-w-xs mx-auto mb-3 leading-snug">
-                      &ldquo;{profileData.bio}&rdquo;
-                    </p>
-                  )}
-                  {readingNowLine && <div className="mb-3">{readingNowLine}</div>}
-                  {/* Stats row mobile */}
-                  <div className="flex bg-card border border-border rounded-xl overflow-hidden mb-3">
-                    {isOwnProfile && (
-                      <div className="flex-1 py-3 text-center border-r border-border">
-                        <div className="font-bold text-lg text-foreground">{currentStreak}<span className="text-xs font-medium text-muted-foreground ml-0.5">d</span></div>
-                        <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground mt-0.5">Streak</div>
-                      </div>
-                    )}
-                    <div className="flex-1 py-3 text-center border-r border-border">
-                      <div className="font-bold text-lg">{bookshelfBooks.length}</div>
-                      <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground mt-0.5">Books</div>
-                    </div>
-                    {isOwnProfile && (
-                      <div className="flex-1 py-3 text-center border-r border-border">
-                        <div className="font-bold text-lg text-foreground">{totalXp >= 1000 ? `${(totalXp / 1000).toFixed(1)}k` : totalXp}</div>
-                        <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground mt-0.5">XP</div>
-                      </div>
-                    )}
-                    <div className="flex-1 py-3 text-center">
-                      <div className="font-bold text-lg">{followersCount}</div>
-                      <div className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground mt-0.5">Followers</div>
-                    </div>
-                  </div>
-                  {/* Action button mobile */}
-                  {isOwnProfile ? (
-                    <button
-                      type="button"
-                      onClick={() => { setProfileSaveError(null); setIsEditOpen(true); }}
-                      className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-foreground text-background text-sm font-semibold"
-                    >
-                      Edit profile
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleFollow}
-                      disabled={isFollowLoading}
-                      className={cn(
-                        "inline-flex items-center gap-2 px-5 py-2 rounded-full text-sm font-semibold",
-                        isFollowing
-                          ? "border border-border text-foreground bg-background"
-                          : "bg-foreground text-background"
-                      )}
-                    >
-                      {isFollowLoading ? "..." : isFollowing ? "Following" : hasRequested ? "Requested" : "Follow"}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                /* ── Desktop hero ── */
-                <div className="grid grid-cols-[auto_1fr] gap-9 items-start mb-7">
-                  {/* Avatar block */}
-                  <div className="flex flex-col items-center gap-3.5">
-                    <XPRingAvatar
-                      avatar={profileData.avatar || DEFAULT_AVATAR}
-                      displayName={profileData.name || profileData.username}
-                      xpPct={xpPct}
-                      level={level}
-                      levelName={levelName}
-                    />
-                    {totalXp > 0 && (
-                      <div className="text-center text-[11px] text-muted-foreground max-w-[160px] leading-snug">
-                        <strong className="text-foreground font-semibold block mb-0.5">
-                          {totalXp.toLocaleString()} XP
-                        </strong>
-                        {isOwnProfile && (
-                          <>
-                            {xpToNext.toLocaleString()} XP to{" "}
-                            <span className="text-foreground font-semibold">{nextLevelName}</span>
-                          </>
+                )}
+                {isOwnProfile ? (
+                  <button
+                    type="button"
+                    className="cw-btn cw-btn-line"
+                    onClick={() => {
+                      setProfileSaveError(null);
+                      setIsEditOpen(true);
+                    }}
+                  >
+                    Edit profile
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleFollow}
+                    disabled={isFollowLoading}
+                    className={cn("cw-btn disabled:opacity-60", isFollowing || hasRequested ? "cw-btn-line" : "cw-btn-ink")}
+                  >
+                    {isFollowLoading && <Spinner />}
+                    {isFollowing ? "Following" : hasRequested ? "Requested" : "Follow"}
+                  </button>
+                )}
+                {!isOwnProfile && isAuthenticated && (
+                  <button
+                    type="button"
+                    className="cw-btn cw-btn-line"
+                    onClick={() => router.push(`/inbox?to=${encodeURIComponent(activeUsername)}`)}
+                  >
+                    Message
+                  </button>
+                )}
+                <Dropdown.Root>
+                  <Dropdown.Trigger aria-label="Share profile" className="cw-btn cw-btn-line cw-btn-icon">
+                    <Share className="size-[18px]" />
+                  </Dropdown.Trigger>
+                  <Dropdown.Popover align="end">
+                    <Dropdown.Menu>
+                      <Dropdown.Item
+                        icon={Link2}
+                        label="Copy link"
+                        onClick={() => {
+                          navigator.clipboard.writeText(window.location.href).then(
+                            () => toast.success("Profile link copied"),
+                            () => toast.error("Couldn’t copy the link"),
+                          );
+                        }}
+                      />
+                      <Dropdown.Item
+                        icon={() => (
+                          <svg viewBox="0 0 24 24" className="size-4 fill-current text-muted-foreground" aria-hidden="true">
+                            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.737-8.835L1.254 2.25H8.08l4.253 5.622 5.911-5.622Zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                          </svg>
                         )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Identity block */}
-                  <div className="pt-2.5">
-                    <div className="flex items-center gap-1.5 mb-2.5 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-                      <span>Reader since {joinedAt ? new Date(joinedAt).getFullYear() : new Date().getFullYear()}</span>
-                    </div>
-                    <h1 className="font-extrabold text-5xl tracking-tight leading-none mb-1">
-                      {profileData.name || profileData.username}
-                      {profileData.pronouns?.length ? (
-                        <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground uppercase tracking-widest ml-3 align-middle relative -top-2">
-                          {profileData.pronouns.join("/")}
-                        </span>
-                      ) : null}
-                    </h1>
-                    <div className="text-sm text-muted-foreground mb-3.5">@{profileData.username}</div>
-                    <ReadingIdentity
-                      books={bookshelfBooks}
-                      booksReadTotal={booksReadStat}
-                      createdAt={joinedAt}
-                      className="mb-3"
-                    />
-                    {isOwnProfile && <TasteDashboard className="mb-4 max-w-[560px]" />}
-                    {profileData.bio && (
-                      <p className="italic text-[17px] text-muted-foreground leading-snug mb-4 max-w-[560px]">
-                        &ldquo;{profileData.bio}&rdquo;
-                      </p>
-                    )}
-                    {readingNowLine && <div className="mb-4">{readingNowLine}</div>}
-                    {/* Meta row */}
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap mb-4">
-                      <FollowersFollowingDialog type="followers" username={profileData.username} count={followersCount} isAuthenticated={isAuthenticated} />
-                      <span className="text-muted-foreground/40">·</span>
-                      <FollowersFollowingDialog type="following" username={profileData.username} count={followingCount} isAuthenticated={isAuthenticated} />
-                      <span className="text-muted-foreground/40">·</span>
-                      <span><strong className="text-foreground">{bookshelfBooks.length}</strong> books</span>
-                      {isOwnProfile && leaderboardStats?.xp_rank && (
+                        label="Share on X"
+                        onClick={() => {
+                          const url = window.location.href;
+                          window.open(`https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer");
+                        }}
+                      />
+                      <Dropdown.Item
+                        icon={() => (
+                          <svg viewBox="0 0 24 24" className="size-4 fill-current text-muted-foreground" aria-hidden="true">
+                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+                          </svg>
+                        )}
+                        label="Share on WhatsApp"
+                        onClick={() => {
+                          window.open(`https://wa.me/?text=${encodeURIComponent(shareText + " " + window.location.href)}`, "_blank", "noopener,noreferrer");
+                        }}
+                      />
+                      {typeof navigator !== "undefined" && "share" in navigator && (
                         <>
-                          <span className="text-muted-foreground/40">·</span>
-                          <span className="text-foreground font-semibold">#{leaderboardStats.xp_rank} on leaderboard</span>
+                          <Dropdown.Separator />
+                          <Dropdown.Item
+                            icon={Share2}
+                            label="More options"
+                            onClick={() => {
+                              navigator
+                                .share({ title: `${displayName} on Paperboxd`, url: window.location.href })
+                                .catch(() => {/* user dismissed */});
+                            }}
+                          />
                         </>
                       )}
-                    </div>
-                    {/* Action buttons */}
-                    <div className="flex gap-2 flex-wrap">
-                      {isOwnProfile ? (
-                        <button
-                          type="button"
-                          onClick={() => { setProfileSaveError(null); setIsEditOpen(true); }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-foreground text-background text-sm font-semibold transition hover:-translate-y-px"
-                        >
-                          Edit profile
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleFollow}
-                          disabled={isFollowLoading}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-semibold transition hover:-translate-y-px",
-                            isFollowing
-                              ? "border border-border bg-background text-foreground"
-                              : "bg-foreground text-background"
-                          )}
-                        >
-                          {isFollowLoading ? "..." : isFollowing ? "Following" : "Follow"}
-                        </button>
-                      )}
-                      <Dropdown.Root>
-                        <Dropdown.Trigger
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-border bg-background text-foreground text-sm font-semibold transition hover:border-muted-foreground"
-                        >
-                          <Share2 className="size-3.5" />
-                          Share
-                        </Dropdown.Trigger>
-                        <Dropdown.Popover align="end">
-                          <Dropdown.Menu>
-                            <Dropdown.Item
-                              icon={linkCopied ? Check : Link2}
-                              label={linkCopied ? "Copied!" : "Copy link"}
-                              className={linkCopied ? "text-green-600 [&_svg]:text-green-600" : ""}
-                              onClick={() => {
-                                try { navigator.clipboard.writeText(window.location.href); } catch {/* */}
-                                setLinkCopied(true);
-                                setTimeout(() => setLinkCopied(false), 2000);
-                              }}
-                            />
-                            <Dropdown.Item
-                              icon={() => (
-                                <svg viewBox="0 0 24 24" className="size-4 fill-current text-muted-foreground" aria-hidden="true">
-                                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.737-8.835L1.254 2.25H8.08l4.253 5.622 5.911-5.622Zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                                </svg>
-                              )}
-                              label="Share on X"
-                              onClick={() => {
-                                const url = window.location.href;
-                                const text = `Check out ${profileData?.name || profileData?.username || "this profile"} on PaperBoxd`;
-                                window.open(`https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-                              }}
-                            />
-                            <Dropdown.Item
-                              icon={() => (
-                                <svg viewBox="0 0 24 24" className="size-4 fill-current text-muted-foreground" aria-hidden="true">
-                                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-                                </svg>
-                              )}
-                              label="Share on WhatsApp"
-                              onClick={() => {
-                                const url = window.location.href;
-                                const text = `Check out ${profileData?.name || profileData?.username || "this profile"} on PaperBoxd`;
-                                window.open(`https://wa.me/?text=${encodeURIComponent(text + " " + url)}`, "_blank", "noopener,noreferrer");
-                              }}
-                            />
-                            {typeof navigator !== "undefined" && "share" in navigator && (
-                              <>
-                                <Dropdown.Separator />
-                                <Dropdown.Item
-                                  icon={Share2}
-                                  label="More options"
-                                  onClick={() => {
-                                    navigator.share({
-                                      title: `${profileData?.name || profileData?.username || "Profile"} on PaperBoxd`,
-                                      url: window.location.href,
-                                    }).catch(() => {/* user dismissed */});
-                                  }}
-                                />
-                              </>
-                            )}
-                          </Dropdown.Menu>
-                        </Dropdown.Popover>
-                      </Dropdown.Root>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Stats strip (desktop only) */}
-              {!isMobile && (
-                <div className="grid grid-cols-5 border border-border rounded-2xl bg-card overflow-hidden shadow-sm">
-                  <StatCell
-                    label="Total XP"
-                    value={totalXp.toLocaleString()}
-                    sub={`Level ${level} · ${levelName}`}
-                  />
-                  <StatCell
-                    label="Streak"
-                    value={currentStreak}
-                    streak
-                  />
-                  <StatCell
-                    label="Books read"
-                    value={booksReadStat}
-                  />
-                  <StatCell
-                    label="Thoughts"
-                    value={diaryEntriesStat}
-                  />
-                  <StatCell
-                    label="Following"
-                    value={followingCount}
-                    sub={followersCount > 0 ? `${followersCount} followers` : undefined}
-                  />
-                </div>
-              )}
+                    </Dropdown.Menu>
+                  </Dropdown.Popover>
+                </Dropdown.Root>
+              </div>
             </div>
+
+            {showTopFour && (
+              <TopFour books={favoriteBooks} username={activeUsername} canEdit={isOwnProfile} onUpdate={reloadFavorites} />
+            )}
           </section>
 
-          {/* ── BODY ─────────────────────────────────────────────── */}
-          <div className="max-w-5xl mx-auto px-4 md:px-9 py-6 pb-24 md:pb-8">
+          <FollowRequestsPanel enabled={isOwnProfile && !profileData.isPublic} />
 
-            <FollowRequestsPanel enabled={isOwnProfile && !profileData.isPublic} />
+          {/* Bound to the page-level authPromptOpen that handleFollow and
+              handleAuthPrompt set, so signed-out Follow and the tab banner
+              both open the sign-up gate. */}
+          <SignupGate open={authPromptOpen} onOpenChange={setAuthPromptOpen} />
 
-            {/* Bound to the page-level authPromptOpen that handleFollow and
-                handleAuthPrompt set. Without this the signed-out Follow button
-                and the "sign in to explore" banner set state nothing rendered,
-                so neither ever reached /auth. */}
-            <AuthPromptDialog
-              open={authPromptOpen}
-              onOpenChange={setAuthPromptOpen}
-              action="follow readers and browse their shelves"
-            />
-
-            {isLocked ? (
-              <div className="max-w-md mx-auto text-center py-20">
-                <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-full border border-border">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <rect x="4" y="10.5" width="16" height="10" rx="2" />
-                    <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
-                  </svg>
-                </div>
-                <h2 className="text-lg font-semibold text-foreground">This account is private</h2>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {hasRequested
-                    ? `${profileData.name || profileData.username} has to approve your request before you can see their shelves, thoughts and lists.`
-                    : `Follow ${profileData.name || profileData.username} to see their shelves, thoughts and lists.`}
-                </p>
+          {isLocked ? (
+            <div className="mx-auto max-w-md py-20 text-center">
+              <div className="mx-auto mb-5 grid size-12 place-items-center rounded-full bg-secondary">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="4" y="10.5" width="16" height="10" rx="2" />
+                  <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
+                </svg>
               </div>
-            ) : (
-            <>
-            {/* Horizontal tabs */}
-            <div className="flex gap-0 border-b border-border mb-8 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
-              {dockLabels.map((label) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setActiveTab(label)}
-                  className={cn(
-                    "px-4 py-3 text-sm font-medium text-muted-foreground border-b-2 border-transparent whitespace-nowrap transition-colors hover:text-foreground",
-                    activeTab === label && "border-foreground text-foreground font-semibold"
-                  )}
-                >
-                  {tabLabel(label)}
-                </button>
-              ))}
-              {/* To-be-read tab — visible on all profiles. Backed by
-                  tbrBooks; it was labelled "DNF", which web has never been
-                  able to write (no DNF action exists here). */}
-              <button
-                key="Activity"
-                type="button"
-                onClick={() => setActiveTab("Activity" as DockLabel)}
-                className={cn(
-                  "px-4 py-3 text-sm font-medium text-muted-foreground border-b-2 border-transparent whitespace-nowrap transition-colors hover:text-foreground",
-                  activeTab === "Activity" && "border-foreground text-foreground font-semibold"
-                )}
-              >
-                TBR
-              </button>
+              <h2 className="cw-h3">This account is private</h2>
+              <p className="mt-2 text-[14px] text-muted-foreground">
+                {hasRequested
+                  ? `${displayName} has to approve your request before you can see their shelves, thoughts and lists.`
+                  : `Follow ${displayName} to see their shelves, thoughts and lists.`}
+              </p>
             </div>
-
-            {/* Tab content */}
-            {!isAuthenticated && activeTab !== "Overview" ? (
-              <AuthRequiredBanner onSignIn={handleAuthPrompt} />
-            ) : activeTab === "Overview" ? (
-              /* ── Overview tab: left col + right rail ── */
-              <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-8">
-                {/* Left column */}
-                <div className="min-w-0 space-y-10">
-                  {/* Favourites strip. An empty Top 4 is the single biggest
-                      hole in a profile's identity, so the owner gets a prompt
-                      rather than a missing section. */}
-                  {favoriteBooks.length === 0 && isOwnProfile && (
-                    <div>
-                      <h2 className="font-bold text-xl tracking-tight mb-4">Books I love</h2>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("Favourites")}
-                        className="w-full text-left border border-dashed border-border rounded-xl p-5 hover:border-border/60 transition-colors"
-                      >
-                        <div className="grid grid-cols-4 gap-3 mb-4">
-                          {[0, 1, 2, 3].map((i) => (
-                            <div
-                              key={i}
-                              className="aspect-[2/3] rounded-lg bg-muted/60 flex items-center justify-center"
-                            >
-                              <Plus className="size-5 text-muted-foreground/50" />
-                            </div>
-                          ))}
-                        </div>
-                        <div className="text-sm font-medium text-foreground">Pick your Top 4</div>
-                        <div className="text-xs text-muted-foreground mt-1">
-                          The four books you would hand to someone. They lead your profile.
-                        </div>
-                      </button>
-                    </div>
-                  )}
-                  {favoriteBooks.length > 0 && (
-                    <div>
-                      <div className="flex items-baseline justify-between mb-4">
-                        <h2 className="font-bold text-xl tracking-tight">Books I love</h2>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab("Favourites")}
-                          className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          Edit favourites →
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        {favoriteBooks.slice(0, 4).map((book) => (
-                          <div
-                            key={book.id}
-                            className="relative aspect-[2/3] rounded-lg overflow-hidden cursor-pointer shadow-md transition-transform hover:-translate-y-1 hover:shadow-xl"
-                            onClick={() => { try { const router2 = { push: (p: string) => { window.location.href = p; } }; router2.push(`/b/${book.id}`); } catch {/**/} }}
-                          >
-                            <Image src={book.cover} alt={book.title} fill className="object-cover" sizes="120px" unoptimized />
-                            <div className="absolute inset-0" style={{ background: "linear-gradient(to top,rgba(0,0,0,0.8) 0%,rgba(0,0,0,0.1) 60%,transparent 100%)" }} />
-                            <div className="absolute bottom-0 left-0 right-0 p-3">
-                              <div className="font-semibold text-white text-sm leading-tight mb-0.5 line-clamp-2">{book.title}</div>
-                              <div className="text-white/80 text-[10px]">{book.author}</div>
-                            </div>
+          ) : (
+            <>
+              {/* ── Reading now ── */}
+              {currentlyReading.length > 0 && (
+                <section className="cw-now2" aria-label="Reading now">
+                  {currentlyReading.slice(0, 2).map((book) => {
+                    const pagesRead = book.pagesRead ?? 0;
+                    const total = book.totalPages ?? 0;
+                    const pct = total > 0 ? Math.min(100, Math.round((pagesRead / total) * 100)) : 0;
+                    return (
+                      <Link key={book.id} href={`/b/${book.id}`} className="cw-nowc">
+                        <Cover src={book.cover} title={book.title} author={book.author} className="w-12 shrink-0" sizes="48px" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <b className="truncate text-[13.5px] font-semibold">{book.title}</b>
+                            <span className="cw-label shrink-0">Reading now</span>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Currently reading */}
-                  {currentlyReading.length > 0 && (
-                    <div>
-                      <div className="flex items-baseline justify-between mb-4">
-                        <h2 className="font-bold text-xl tracking-tight flex items-center gap-2">
-                          Reading now
-                          <span className="text-[10px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                            {currentlyReading.length} active
+                          {total > 0 && (
+                            <div className="cw-bar">
+                              <i style={{ width: `${pct}%` }} />
+                            </div>
+                          )}
+                          <span className="cw-num text-[12px] text-muted-foreground">
+                            p. {pagesRead.toLocaleString()}
+                            {total > 0 ? ` of ${total.toLocaleString()}` : ""}
                           </span>
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab("Bookshelf")}
-                          className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          View all →
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-4">
-                        {currentlyReading.slice(0, 4).map((book) => {
-                          const bw = book as TbrBook & { pagesRead?: number; totalPages?: number };
-                          const pagesRead = bw.pagesRead ?? 0;
-                          const totalPages = (bw as { totalPages?: number }).totalPages ?? 0;
-                          const pct = totalPages > 0 ? Math.round((pagesRead / totalPages) * 100) : 0;
-                          return (
-                            <div
-                              key={book.id}
-                              className={cn(
-                                "bg-card border border-border rounded-xl cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md",
-                                isMobile ? "flex flex-col p-3" : "grid grid-cols-[90px_1fr] gap-4 items-start p-4"
-                              )}
-                              onClick={() => { try { window.location.href = `/b/${book.id}`; } catch {/**/} }}
-                            >
-                              <div className={cn(
-                                "relative aspect-[2/3] rounded overflow-hidden bg-muted shadow-md flex-shrink-0",
-                                isMobile ? "w-full" : "w-[90px]"
-                              )}>
-                                <Image src={book.cover} alt={book.title} fill className="object-cover" sizes={isMobile ? "45vw" : "90px"} unoptimized />
-                              </div>
-                              <div className={cn("min-w-0", isMobile && "mt-2.5 w-full")}>
-                                <div className="font-semibold text-sm leading-tight mb-0.5 line-clamp-2">{book.title}</div>
-                                <div className="text-xs text-muted-foreground mb-2.5">{book.author}</div>
-                                <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2">
-                                  <div
-                                    className="h-full rounded-full"
-                                    style={{
-                                      width: `${pct}%`,
-                                      background: "var(--foreground)",
-                                    }}
-                                  />
-                                </div>
-                                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                  <span>p. <strong className="text-foreground font-mono">{pagesRead}</strong>{totalPages > 0 ? ` / ${totalPages}` : ""}</span>
-                                  {pct > 0 && <span className="text-foreground font-semibold">{pct}%</span>}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </section>
+              )}
 
-                  {/* Empty state for overview */}
-                  {favoriteBooks.length === 0 && currentlyReading.length === 0 && (
-                    <EmptyState
-                      className="rounded-2xl border-border"
-                      title={isOwnProfile ? "Start your reading universe" : "Nothing here yet"}
-                      description={
-                        isOwnProfile
-                          ? "Add a book you loved and your Top 4, current reads and stats fill in from there."
-                          : "This reader hasn't added anything yet."
-                      }
-                      actionLabel={isOwnProfile ? "Find a book" : undefined}
-                      actionHref={isOwnProfile ? "/search" : undefined}
-                    />
-                  )}
-                </div>
-
-                {/* Right rail (desktop only) */}
-                <aside className="hidden md:flex flex-col gap-4">
-                  {totalXp > 0 && (
-                    <LevelProgressCard
-                      level={level}
-                      levelName={levelName}
-                      totalXp={totalXp}
-                      xpPct={xpPct}
-                      xpToNext={xpToNext}
-                      nextLevelName={nextLevelName}
-                    />
-                  )}
-                  {readingLists.length > 0 && (
-                    <div className="bg-card border border-border rounded-xl p-4">
-                      <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Curated collections</div>
-                      <div className="divide-y divide-border">
-                        {readingLists.slice(0, 5).map((list) => (
-                          <div
-                            key={list.id}
-                            className="flex items-center gap-2.5 py-2 first:pt-0 last:pb-0 cursor-pointer"
-                            onClick={() => router.push(`/u/${activeUsername}/lists/${list.id}`)}
-                          >
-                            {/* Mini stack */}
-                            <div className="flex flex-shrink-0" style={{ marginRight: "4px" }}>
-                              {[0, 1, 2].map((i) => (
-                                <div
-                                  key={i}
-                                  className="w-5 h-7 rounded-sm border-2 border-background"
-                                  style={{
-                                    background: ["linear-gradient(155deg,#86a83a,#5e7728)", "linear-gradient(155deg,#3a6a8a,#1a4060)", "linear-gradient(155deg,#b85c38,#6e2f1f)"][i],
-                                    marginLeft: i === 0 ? 0 : "-6px",
-                                  }}
-                                />
-                              ))}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-xs font-semibold leading-tight truncate">{list.title}</div>
-                              <div className="text-[10px] text-muted-foreground">{list.booksCount} books</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </aside>
+              {/* ── Tabs ── */}
+              <div className={cn("cw-tabs", currentlyReading.length > 0 && "mt-10")} role="tablist" aria-label="Profile">
+                {tabs.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    id={`profile-tab-${t.key}`}
+                    aria-selected={tab === t.key}
+                    aria-controls="profile-panel"
+                    onClick={() => setActiveTab(t.key)}
+                  >
+                    {t.key}
+                    {t.count ? <span className="cw-tab-ct">{t.count.toLocaleString()}</span> : null}
+                  </button>
+                ))}
               </div>
 
-            ) : activeTab === "Favourites" ? (
-              <div className="space-y-10">
-                <EditableFavoriteBooksCarousel
-                  title={isOwnProfile ? "Books that I love" : (
-                    <>
-                      Books that <span className="italic">{profileData?.username || activeUsername}</span> loves
-                    </>
-                  )}
-                  subtitle="Comfort stories and obsessions that always earn a re-read."
-                  books={favoriteBooks}
-                  username={activeUsername}
-                  canEdit={isOwnProfile}
-                  onUpdate={async () => {
-                    try {
-                      await reloadFavorites();
-                    } catch (error) {
-                      console.error("Failed to reload favorite books:", error);
-                    }
-                  }}
-                />
-              </div>
-
-            ) : activeTab === "Activity" ? (
-              <div className="space-y-6">
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <h2 className="text-xl font-semibold text-foreground flex items-center gap-2">
-                      To Be Read
-                      <span className="text-[10px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        {tbrBooks.length}
-                      </span>
-                    </h2>
-                    <p className="text-sm text-muted-foreground">Books saved to read next.</p>
-                  </div>
-                </div>
-
-                {tbrBooks.length === 0 ? (
-                  <EmptyState
-                    title={isOwnProfile ? "Save books you want to read" : "Nothing here yet"}
-                    description={
-                      isOwnProfile
-                        ? "Anything you start or add to your TBR lands here, with the pages you've logged."
-                        : "This reader hasn't started or saved anything yet."
-                    }
-                    actionLabel={isOwnProfile ? "Browse books" : undefined}
-                    actionHref={isOwnProfile ? "/search" : undefined}
+              <div id="profile-panel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`} key={tab}>
+                {!isAuthenticated ? (
+                  <AuthRequiredBanner onSignIn={handleAuthPrompt} />
+                ) : tab === "Finished" ? (
+                  <FinishedSection books={bookshelfBooks} total={booksReadStat} isOwnProfile={isOwnProfile} />
+                ) : tab === "Wall" ? (
+                  <WallSection books={tbrBooks} username={activeUsername} isOwnProfile={isOwnProfile} />
+                ) : tab === "Liked" ? (
+                  <LikedSection books={likedBooks} isOwnProfile={isOwnProfile} />
+                ) : tab === "Lists" ? (
+                  <ListsSection lists={readingLists} canEdit={isOwnProfile} username={activeUsername} onChanged={refreshLists} />
+                ) : tab === "Thoughts" ? (
+                  <DiarySection
+                    entries={diaryEntries}
+                    isOwnProfile={isOwnProfile}
+                    username={activeUsername}
+                    onRefresh={async () => {
+                      if (activeUsername) await fetchDiaryEntries(activeUsername);
+                    }}
                   />
                 ) : (
-                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-                    {[...tbrBooks]
-                      .sort((a, b) => {
-                        const ap = (a as TbrBook & { pagesRead?: number }).pagesRead ?? 0;
-                        const bp = (b as TbrBook & { pagesRead?: number }).pagesRead ?? 0;
-                        return bp - ap;
-                      })
-                      .map((book) => {
-                        const bw = book as TbrBook & { pagesRead?: number; totalPages?: number };
-                        const pagesRead = bw.pagesRead ?? 0;
-                        const totalPages = bw.totalPages ?? 0;
-                        const pct = totalPages > 0 ? Math.round((pagesRead / totalPages) * 100) : 0;
-                        return (
-                          <div
-                            key={book.id}
-                            className={cn(
-                              "bg-card border border-border rounded-xl cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md",
-                              isMobile ? "flex flex-col p-3" : "grid grid-cols-[72px_1fr] gap-3 items-start p-3.5"
-                            )}
-                            onClick={() => { try { window.location.href = `/b/${book.id}`; } catch {/**/} }}
-                          >
-                            <div className={cn(
-                              "relative aspect-[2/3] rounded overflow-hidden bg-muted shadow-md flex-shrink-0",
-                              isMobile ? "w-full" : "w-[72px]"
-                            )}>
-                              <Image src={book.cover} alt={book.title} fill className="object-cover" sizes={isMobile ? "45vw" : "72px"} unoptimized />
-                            </div>
-                            <div className={cn("min-w-0", isMobile && "mt-2.5 w-full")}>
-                              <div className="font-semibold text-[13px] leading-tight mb-0.5 line-clamp-2">{book.title}</div>
-                              <div className="text-[11px] text-muted-foreground mb-2 truncate">{book.author}</div>
-                              <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-1.5">
-                                <div
-                                  className="h-full rounded-full"
-                                  style={{ width: `${pct}%`, background: "linear-gradient(to right,#b85c38,#a8893f)" }}
-                                />
-                              </div>
-                              <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
-                                <span>p. <strong className="text-foreground font-mono">{pagesRead}</strong>{totalPages > 0 ? ` / ${totalPages}` : ""}</span>
-                                <span className={pct > 0 ? "text-foreground font-semibold" : "text-muted-foreground/70"}>{pct}%</span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                )}
-
-                {/* Diary Entry Dialog for Activity */}
-                {selectedActivityDiaryEntry && (
-                  <DiaryEntryDialog
-                    open={!!selectedActivityDiaryEntry}
-                    onOpenChange={(open) => {
-                      if (!open) setSelectedActivityDiaryEntry(null);
-                    }}
-                    entry={selectedActivityDiaryEntry ? {
-                      id: selectedActivityDiaryEntry.id,
-                      bookId: selectedActivityDiaryEntry.bookId || null,
-                      bookTitle: selectedActivityDiaryEntry.bookTitle || null,
-                      bookAuthor: selectedActivityDiaryEntry.bookAuthor || null,
-                      bookCover: selectedActivityDiaryEntry.bookCover || null,
-                      subject: null,
-                      content: selectedActivityDiaryEntry.content || "",
-                      createdAt: selectedActivityDiaryEntry.createdAt || "",
-                      updatedAt: selectedActivityDiaryEntry.updatedAt || "",
-                      isLiked: selectedActivityDiaryEntry.isLiked || false,
-                      likesCount: selectedActivityDiaryEntry.likesCount || 0,
-                      isPrivate: selectedActivityDiaryEntry.isPrivate || false,
-                    } : {
-                      id: "",
-                      content: "",
-                      createdAt: "",
-                      updatedAt: "",
-                      isLiked: false,
-                      likesCount: 0,
-                    }}
-                    username={activeUsername}
-                    isOwnProfile={isOwnProfile}
-                    onLikeChange={async () => {
-                      if (activeUsername) {
-                        try {
-                          const response = await fetch(`/api/users/${encodeURIComponent(activeUsername)}`);
-                          if (!response.ok) return;
-                          const data = await response.json();
-                          const isOwnerProfile = isAuthenticated && user?.username === data.user.username;
-
-                          // Simple refresh: just set activities to empty to force re-render
-                          // The full transformation is complex; skip it here
-                          setActivities(prev => [...prev]);
-                        } catch (error) {
-                          console.error("Error refreshing activities:", error);
-                        }
-                      }
-                    }}
-                  />
+                  <TasteDashboard />
                 )}
               </div>
-
-            ) : activeTab === "Bookshelf" ? (
-              <BookshelfSection
-                books={bookshelfBooks}
-                page={bookshelfPage}
-                pageSize={isMobile ? 8 : BOOKSHELF_PAGE_SIZE}
-                onPageChange={setBookshelfPage}
-                isMobile={isMobile}
-              />
-
-            ) : activeTab === "Lists" ? (
-              <ListsCarousel
-                lists={readingLists}
-                canEdit={isOwnProfile}
-                username={activeUsername}
-                page={listsPage}
-                pageSize={isMobile ? 8 : LISTS_PAGE_SIZE}
-                onPageChange={setListsPage}
-                isMobile={isMobile}
-                onListCreated={async () => {
-                  try {
-                    const response = await fetch(`/api/users/${encodeURIComponent(activeUsername)}/lists`);
-                    if (response.ok) {
-                      const data = await response.json();
-                      type ListFromAPI2 = {
-                        _id?: { toString(): string } | string;
-                        id?: string;
-                        title?: string;
-                        description?: string;
-                        books?: Array<{ volumeInfo?: { imageLinks?: { thumbnail?: string; smallThumbnail?: string } } }>;
-                        booksCount?: number;
-                        updatedAt?: string | Date;
-                        createdAt?: string | Date;
-                      };
-                      const transformedLists: ReadingList[] = Array.isArray(data.lists)
-                        ? data.lists.map((list: ListFromAPI2, idx: number) => {
-                            const updatedAt = list.updatedAt ? new Date(list.updatedAt) : new Date(list.createdAt || Date.now());
-                            const now = new Date();
-                            const diffMs = now.getTime() - updatedAt.getTime();
-                            const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-                            let updatedAgo = "";
-                            if (diffDays === 0) updatedAgo = "Today";
-                            else if (diffDays === 1) updatedAgo = "1d";
-                            else if (diffDays < 7) updatedAgo = `${diffDays}d`;
-                            else if (diffDays < 30) updatedAgo = `${Math.floor(diffDays / 7)}w`;
-                            else if (diffDays < 365) updatedAgo = `${Math.floor(diffDays / 30)}mo`;
-                            else updatedAgo = `${Math.floor(diffDays / 365)}y`;
-                            let cover = "https://images.unsplash.com/photo-1505691938895-1758d7feb511?w=800&q=80";
-                            if (Array.isArray(list.books) && list.books.length > 0) {
-                              const fb = list.books[0];
-                              if (fb?.volumeInfo?.imageLinks?.thumbnail) cover = fb.volumeInfo.imageLinks.thumbnail;
-                              else if (fb?.volumeInfo?.imageLinks?.smallThumbnail) cover = fb.volumeInfo.imageLinks.smallThumbnail;
-                            }
-                            return {
-                              id: list.id || list._id?.toString() || `list-${idx}`,
-                              title: list.title || "Untitled List",
-                              booksCount: (list.booksCount ?? 0) || (Array.isArray(list.books) ? list.books.length : 0),
-                              updatedAgo,
-                              cover,
-                              description: list.description,
-                              books: Array.isArray(list.books) ? list.books.slice(0, 3) : [],
-                            };
-                          })
-                        : [];
-                      setReadingLists(transformedLists);
-                    }
-                  } catch (error) {
-                    console.error("Failed to refresh lists:", error);
-                  }
-                }}
-                onListDeleted={async () => {
-                  try {
-                    const response = await fetch(`/api/users/${encodeURIComponent(activeUsername)}/lists`);
-                    if (response.ok) {
-                      const data = await response.json();
-                      type ListFromAPI3 = {
-                        _id?: { toString(): string } | string;
-                        id?: string;
-                        title?: string;
-                        description?: string;
-                        books?: Array<{ volumeInfo?: { imageLinks?: { thumbnail?: string; smallThumbnail?: string } } }>;
-                        booksCount?: number;
-                        updatedAt?: string | Date;
-                        createdAt?: string | Date;
-                      };
-                      const transformedLists: ReadingList[] = Array.isArray(data.lists)
-                        ? data.lists.map((list: ListFromAPI3, idx: number) => {
-                            const updatedAt = list.updatedAt ? new Date(list.updatedAt) : new Date(list.createdAt || Date.now());
-                            const now = new Date();
-                            const diffMs = now.getTime() - updatedAt.getTime();
-                            const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-                            let updatedAgo = "";
-                            if (diffDays === 0) updatedAgo = "Today";
-                            else if (diffDays === 1) updatedAgo = "1d";
-                            else if (diffDays < 7) updatedAgo = `${diffDays}d`;
-                            else if (diffDays < 30) updatedAgo = `${Math.floor(diffDays / 7)}w`;
-                            else if (diffDays < 365) updatedAgo = `${Math.floor(diffDays / 30)}mo`;
-                            else updatedAgo = `${Math.floor(diffDays / 365)}y`;
-                            let cover = "https://images.unsplash.com/photo-1505691938895-1758d7feb511?w=800&q=80";
-                            if (Array.isArray(list.books) && list.books.length > 0) {
-                              const fb = list.books[0];
-                              if (fb?.volumeInfo?.imageLinks?.thumbnail) cover = fb.volumeInfo.imageLinks.thumbnail;
-                              else if (fb?.volumeInfo?.imageLinks?.smallThumbnail) cover = fb.volumeInfo.imageLinks.smallThumbnail;
-                            }
-                            return {
-                              id: list.id || list._id?.toString() || `list-${idx}`,
-                              title: list.title || "Untitled List",
-                              booksCount: (list.booksCount ?? 0) || (Array.isArray(list.books) ? list.books.length : 0),
-                              updatedAgo,
-                              cover,
-                              description: list.description,
-                              books: Array.isArray(list.books) ? list.books.slice(0, 3) : [],
-                            };
-                          })
-                        : [];
-                      setReadingLists(transformedLists);
-                    }
-                  } catch (error) {
-                    console.error("Failed to refresh lists:", error);
-                  }
-                }}
-              />
-
-            ) : activeTab === "Diary" ? (
-              <DiarySection
-                entries={diaryEntries}
-                isOwnProfile={isOwnProfile}
-                username={activeUsername}
-                page={diaryPage}
-                pageSize={DIARY_PAGE_SIZE}
-                onPageChange={setDiaryPage}
-                onRefresh={async () => {
-                  if (activeUsername) await fetchDiaryEntries(activeUsername);
-                }}
-              />
-
-            ) : (
-              <TabPlaceholder label={activeTab} />
-            )}
             </>
-            )}
-
-          </div>
+          )}
         </div>
-
-        {/* Edit Profile Dialog */}
-        <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-          <DialogContent className="max-w-xl p-0 gap-0 flex flex-col max-h-[80vh] overflow-hidden">
-            <DialogHeader className="shrink-0 px-6 py-4 border-b border-border/30">
-              <DialogTitle className="text-base font-semibold">Edit Profile</DialogTitle>
-            </DialogHeader>
-            <div className="overflow-y-auto flex-1 scrollbar-hide">
-              <EditProfileForm
-                key={isEditOpen ? 'open' : 'closed'}
-                profile={profileData || defaultProfile}
-                onSubmitProfile={handleProfileSave}
-                onCancel={() => setIsEditOpen(false)}
-                isSubmitting={isSavingProfile}
-                submitError={profileSaveError}
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
       </div>
+
+      {/* Edit Profile Dialog */}
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent className="max-w-xl p-0 gap-0 flex flex-col max-h-[80vh] overflow-hidden">
+          <DialogHeader className="shrink-0 px-6 py-4 border-b border-border">
+            <DialogTitle className="text-base font-semibold">Edit profile</DialogTitle>
+          </DialogHeader>
+          <div className="overflow-y-auto flex-1 scrollbar-hide">
+            <EditProfileForm
+              key={isEditOpen ? "open" : "closed"}
+              profile={profileData || defaultProfile}
+              onSubmitProfile={handleProfileSave}
+              onCancel={() => setIsEditOpen(false)}
+              isSubmitting={isSavingProfile}
+              submitError={profileSaveError}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }
-

@@ -6,9 +6,10 @@
 // supports.
 
 import React from "react";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { Avatar } from "@/components/ui/book/social-proof";
+import { Spinner } from "@/components/ui/shared/spinner";
 import { track } from "@/lib/analytics";
 
 type SuggestedReader = {
@@ -21,20 +22,7 @@ type SuggestedReader = {
   reason?: string;
 };
 
-function hue(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-  return h;
-}
-
-export function SuggestedReaders({
-  enabled,
-  serifClass,
-}: {
-  enabled: boolean;
-  serifClass?: string;
-}) {
-  const router = useRouter();
+export function SuggestedReaders({ enabled, className }: { enabled: boolean; className?: string }) {
   const [readers, setReaders] = React.useState<SuggestedReader[]>([]);
   const [followed, setFollowed] = React.useState<Set<string>>(new Set());
   const [pending, setPending] = React.useState<string | null>(null);
@@ -78,66 +66,33 @@ export function SuggestedReaders({
   if (!enabled || readers.length < 3) return null;
 
   return (
-    <section className="mt-6">
-      <div className="mb-2.5">
-        <div className="font-mono text-[10.5px] tracking-[0.22em] uppercase text-muted-foreground">
-          Readers to follow
-        </div>
-        <h2 className={cn(serifClass, "text-[22px] font-semibold text-foreground mt-0.5")}>
-          People worth following.
-        </h2>
+    <section className={className}>
+      <div className="mb-6 flex flex-col gap-1">
+        <p className="cw-label">Readers to follow</p>
+        <h2 className="cw-h2">People worth following</h2>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
+      <div className="scrollbar-hide -mx-0.5 flex snap-x snap-proximity gap-4 overflow-x-auto px-0.5 pb-2">
         {readers.map((r) => {
           const name = r.name || r.username;
           const isFollowed = followed.has(r.username);
           return (
-            <div
-              key={r.id}
-              className="shrink-0 w-[190px] bg-background border border-border rounded-2xl p-3.5 flex flex-col gap-2.5"
-            >
-              <button
-                type="button"
-                onClick={() => router.push(`/u/${r.username}`)}
-                className="flex items-center gap-2.5 text-left"
-              >
-                {r.avatar_url ? (
-                  <div className="relative w-9 h-9 rounded-full overflow-hidden shrink-0">
-                    <Image src={r.avatar_url} alt={name} fill className="object-cover" sizes="36px" unoptimized />
-                  </div>
-                ) : (
-                  <div
-                    className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-sm font-semibold text-white"
-                    style={{ background: `hsl(${hue(r.username)},45%,55%)` }}
-                  >
-                    {name.charAt(0).toUpperCase()}
-                  </div>
-                )}
+            <div key={r.id} className="cw-fcard w-[220px] shrink-0 snap-start">
+              <Link href={`/u/${r.username}`} className="flex items-center gap-3">
+                <Avatar src={r.avatar_url} name={name} className="cw-av-md" />
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-foreground truncate">{name}</div>
-                  <div className="text-[11px] text-muted-foreground truncate">@{r.username}</div>
+                  <div className="truncate text-sm font-semibold">{name}</div>
+                  <div className="truncate text-xs text-muted-foreground">@{r.username}</div>
                 </div>
-              </button>
-
-              {r.reason && (
-                <div className="text-[11.5px] text-muted-foreground leading-snug line-clamp-2 min-h-[2.2em]">
-                  {r.reason}
-                </div>
-              )}
-
+              </Link>
+              {r.reason && <p className="line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-muted-foreground">{r.reason}</p>}
               <button
                 type="button"
                 disabled={isFollowed || pending === r.username}
                 onClick={() => follow(r)}
-                className={cn(
-                  "rounded-full py-1.5 text-xs font-semibold transition-opacity",
-                  isFollowed
-                    ? "bg-muted text-muted-foreground"
-                    : "bg-foreground text-background hover:opacity-85",
-                )}
+                className={cn("cw-btn cw-btn-sm mt-auto w-full", isFollowed ? "cw-btn-soft text-muted-foreground" : "cw-btn-ink")}
               >
-                {isFollowed ? "Following" : pending === r.username ? "…" : "Follow"}
+                {pending === r.username ? <Spinner /> : isFollowed ? "Following" : "Follow"}
               </button>
             </div>
           );

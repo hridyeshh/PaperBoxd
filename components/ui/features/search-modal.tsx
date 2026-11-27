@@ -1,4 +1,5 @@
 import React from 'react';
+import BookLoader from "@/components/ui/features/book-loader";
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
@@ -364,10 +365,10 @@ export function SearchModal({ children }: SearchModalProps) {
 					)}
 					shouldFilter={false}
 				>
-					<div className={cn("px-4 pt-4 pb-3.5 transition-colors duration-200", searchType === 'Vibe' && "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]")}>
+					<div className={cn("px-4 pt-4 pb-3.5 transition-colors duration-200", searchType === 'Vibe' && "bg-[var(--surface-2)]")}>
 						<div className="flex items-center gap-2.5">
 							{searchType === 'Vibe'
-								? <Wand2 className="size-4 shrink-0 text-amber-500/60" />
+								? <Wand2 className="size-4 shrink-0 text-foreground" />
 								: <SearchIcon className="size-4 shrink-0 text-muted-foreground/60" />
 							}
 							<CommandInput
@@ -403,9 +404,7 @@ export function SearchModal({ children }: SearchModalProps) {
 									className={cn(
 										'cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150',
 										searchType === type
-											? type === 'Vibe'
-												? 'bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-inset ring-amber-500/20'
-												: 'bg-foreground text-background'
+											? 'bg-foreground text-background'
 											: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 									)}
 								>
@@ -427,18 +426,7 @@ export function SearchModal({ children }: SearchModalProps) {
 							<>
 								{isSearching ? (
 									<div className="flex min-h-[280px] flex-col items-center justify-center gap-4">
-										<div
-											className="pbld-bookmark"
-											style={{ '--w': '72px' } as React.CSSProperties}
-										>
-											<div className="pbld-bookmark__pages" />
-											<div className="pbld-bookmark__cover-l" />
-											<div className="pbld-bookmark__cover-r" />
-											<div className="pbld-bookmark__ribbon" />
-										</div>
-										<p className="text-xs uppercase tracking-widest text-muted-foreground">
-											{searchType === 'Vibe' ? 'Finding your vibe...' : `Searching ${searchType === 'User' ? 'readers' : 'books'}`}
-										</p>
+										<BookLoader loadingText={searchType === 'Vibe' ? 'Finding your vibe...' : `Searching ${searchType === 'User' ? 'readers' : 'books'}`} />
 									</div>
 								) : searchError ? (
 									<CommandEmpty className="flex min-h-[280px] flex-col items-center justify-center px-8 text-center">
@@ -462,7 +450,7 @@ export function SearchModal({ children }: SearchModalProps) {
 													className={cn(
 														"h-1 w-1 rounded-full transition-colors duration-150",
 														i < query.trim().length
-															? "bg-amber-500/60"
+															? "bg-foreground"
 															: "bg-muted-foreground/20"
 													)}
 												/>
@@ -483,8 +471,8 @@ export function SearchModal({ children }: SearchModalProps) {
 									<CommandGroup className="px-2 py-2">
 										{searchType === 'Vibe' && vibePersonalised && (
 											<div className="mb-2 flex items-center gap-1.5 px-1">
-												<Sparkles className="size-3 text-amber-500/50" />
-												<p className="text-[10px] text-amber-600/50 dark:text-amber-400/40 italic">
+												<Sparkles className="size-3 text-muted-foreground" aria-hidden />
+												<p className="text-[11px] text-muted-foreground">
 													Tuned to your reading taste
 												</p>
 											</div>
@@ -530,7 +518,7 @@ export function SearchModal({ children }: SearchModalProps) {
 														</div>
 													</div>
 													{book.matchReason && (
-														<p className="mt-1.5 px-[52px] text-[11px] leading-snug text-amber-600/70 dark:text-amber-400/60">
+														<p className="mt-1.5 px-[52px] text-[12px] leading-snug text-muted-foreground">
 															{book.matchReason}
 														</p>
 													)}
@@ -672,15 +660,7 @@ export function SearchModal({ children }: SearchModalProps) {
 							</div>
 						) : (
 							<div className="flex min-h-[280px] flex-col items-center justify-center gap-3 px-4 text-center">
-								<div
-									className="pbld-pageflip opacity-30"
-									style={{ '--w': '36px', '--h': '44px' } as React.CSSProperties}
-								>
-									<div className="pbld-pageflip__left" />
-									<div className="pbld-pageflip__right" />
-									<div className="pbld-pageflip__spine" />
-									<div className="pbld-pageflip__page" />
-								</div>
+								<BookLoader idle size="sm" />
 								<p className="text-xs text-muted-foreground">
 									{searchType === 'User'
 										? 'Find readers by username'

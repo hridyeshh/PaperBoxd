@@ -8,6 +8,7 @@ type GoBook = {
   volumeInfo: {
     title?: string;
     authors?: string[];
+    publishedDate?: string;
     imageLinks?: {
       large?: string;
       medium?: string;
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
         id: b.id,
         title: vi.title ?? "Unknown Title",
         author: vi.authors?.[0] ?? "Unknown Author",
+        year: /^\d{4}/.test(vi.publishedDate ?? "") ? Number(vi.publishedDate!.slice(0, 4)) : null,
         // No stock-photo fallback: an unrelated Unsplash portrait presented as
         // a book cover is worse than no cover. Clients render their own
         // typographic placeholder when this is empty.

@@ -2,15 +2,15 @@
 
 import * as React from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, ArrowRight, Loader2 } from "lucide-react";
+import { Bell } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives/popover";
 import { Button } from "@/components/ui/primitives/button";
 import { DiaryEntryDialog } from "@/components/ui/dialogs/diary-entry-dialog";
 import { DEFAULT_AVATAR } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 type ActivityEntry = {
   id: string;
@@ -395,12 +395,12 @@ export function ActivityPopover({
           {variant === "bell" ? (
             <button
               type="button"
-              className="relative p-2 rounded-lg hover:bg-accent transition-colors"
-              aria-label="Updates"
+              className="relative grid size-9 place-items-center rounded-full text-foreground transition-colors hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)]"
+              aria-label={hasNewActivities || followRequests.length > 0 ? "Updates, new" : "Updates"}
             >
-              <Bell className="h-5 w-5 text-foreground/80" />
+              <Bell className="size-5" strokeWidth={1.75} />
               {(hasNewActivities || followRequests.length > 0) && (
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 border border-background" />
+                <span className="absolute right-[7px] top-[7px] size-2 rounded-full border-2 border-background bg-foreground box-content" />
               )}
             </button>
           ) : (
@@ -426,13 +426,6 @@ export function ActivityPopover({
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
             <h3 className="font-semibold text-sm text-foreground">Updates</h3>
-            <Link
-              href="/activity"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-            >
-              View all <ArrowRight className="h-3 w-3" />
-            </Link>
           </div>
 
           {/* Body */}
@@ -485,7 +478,7 @@ export function ActivityPopover({
 
             {isLoading && !fetched ? (
               <div className="flex items-center justify-center py-10">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                <Spinner className="h-5 w-5 text-muted-foreground" />
               </div>
             ) : activities.length === 0 && followRequests.length === 0 ? (
               <div className="py-10 text-center">
@@ -577,19 +570,6 @@ export function ActivityPopover({
               </ul>
             )}
           </div>
-
-          {/* Footer */}
-          {activities.length > 0 && (
-            <div className="border-t border-border/50 px-4 py-2.5">
-              <Link
-                href="/activity"
-                onClick={() => setOpen(false)}
-                className="flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-              >
-                See all updates <ArrowRight className="h-3 w-3" />
-              </Link>
-            </div>
-          )}
         </PopoverContent>
       </Popover>
 

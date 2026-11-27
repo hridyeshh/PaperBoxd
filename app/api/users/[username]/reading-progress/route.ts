@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { bookshelfApi } from "@/lib/api/endpoints";
+import { bookshelfApi, goFetchAuthed } from "@/lib/api/endpoints";
 import { cookies } from "next/headers";
 import { extractGoError } from "@/lib/api/error";
 
 /**
  * GET /api/users/[username]/reading-progress?bookId=...
- * Resolves pages read from Go: currently-reading entries and TBR (DNF) rows expose current_page.
+ * Pages read for one book, from Go's per-book progress (any status, any book id form).
  */
 export async function GET(
   request: NextRequest,
@@ -23,52 +23,15 @@ export async function GET(
       return NextResponse.json({ error: "Username and bookId are required" }, { status: 400 });
     }
 
-    const [crRes, tbrRes] = await Promise.all([
-      bookshelfApi.getCurrentlyReading(username, 1, 100),
-      bookshelfApi.getTBR(username, 1, 100),
-    ]);
-
-    type EntryBook = {
-      id?: string;
-      _id?: string;
-      isbndbId?: string;
-      openLibraryId?: string;
-      googleBooksId?: string;
-    };
-    type ProgressRow = {
-      book_id?: string;
-      current_page?: number | null;
-      book?: EntryBook;
-    };
-
-    const matches = (row: ProgressRow, needle: string) => {
-      if (row.book_id === needle) return true;
-      const b = row.book;
-      if (!b) return false;
-      return (
-        b.id === needle ||
-        b._id === needle ||
-        b.isbndbId === needle ||
-        b.openLibraryId === needle ||
-        b.googleBooksId === needle
-      );
-    };
-
-    if (crRes.status < 400 && Array.isArray(crRes.data)) {
-      const row = (crRes.data as ProgressRow[]).find((r) => matches(r, bookId));
-      if (row && typeof row.current_page === "number") {
-        return NextResponse.json({ pagesRead: row.current_page });
-      }
+    const { data, status } = await goFetchAuthed(
+      `/api/v1/users/${encodeURIComponent(username)}/bookshelf/${encodeURIComponent(bookId)}/progress`,
+    );
+    if (status >= 400) {
+      return NextResponse.json({ error: extractGoError(data, "Failed to get reading progress") }, { status });
     }
-
-    if (tbrRes.status < 400 && Array.isArray(tbrRes.data)) {
-      const row = (tbrRes.data as ProgressRow[]).find((r) => matches(r, bookId));
-      if (row && typeof row.current_page === "number") {
-        return NextResponse.json({ pagesRead: row.current_page });
-      }
-    }
-
-    return NextResponse.json({ pagesRead: 0 });
+    const p = data as { current_page?: number | null; started_at?: string | null };
+    // startedAt feeds the finish dialog's month strip.
+    return NextResponse.json({ pagesRead: typeof p.current_page === "number" ? p.current_page : 0, startedAt: p.started_at ?? null });
   } catch (error: unknown) {
     console.error("Get reading progress error:", error);
     return NextResponse.json(
@@ -125,17 +88,19 @@ export async function POST(
       );
     }
 
-    const row = data as { current_page?: number | null; book_id?: string };
+    const row = data as { current_page?: number | null; total_pages?: number | null };
     const resolvedPages =
       typeof row?.current_page === "number" ? row.current_page : currentPage;
+    const totalPages = typeof row?.total_pages === "number" ? row.total_pages : 0;
 
     // No streak bookkeeping here: the Go progress call above already awarded
     // read_progress XP, which advances the streak for every platform at once.
     return NextResponse.json({
       success: true,
       pagesRead: resolvedPages,
-      totalPages: 0,
-      isComplete: false,
+      totalPages,
+      // Go shelves the book as read once the last page is logged.
+      isComplete: totalPages > 0 && resolvedPages >= totalPages,
     });
   } catch (error: unknown) {
     console.error("Update reading progress error:", error);

@@ -12,14 +12,9 @@ import {
   DialogTitle,
 } from "@/components/ui/primitives/dialog";
 import { Input } from "@/components/ui/primitives/input";
-import { Playfair_Display } from "next/font/google";
+import { Spinner } from "@/components/ui/shared/spinner";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "700"],
-  style: ["normal", "italic"],
-});
+const playfair = { className: "font-[family-name:var(--font-playfair)]" }; // loaded once in app/layout.tsx
 
 interface BookCoverItem {
   id?: string;
@@ -310,7 +305,7 @@ export function AddToListDialog({
                         {/* State icon */}
                         <div className="flex-shrink-0">
                           {isAdding ? (
-                            <div className="h-5 w-5 rounded-full border-2 border-[#b85c38] border-t-transparent animate-spin" />
+                            <Spinner className="h-5 w-5 text-muted-foreground" />
                           ) : isAdded ? (
                             <div className="h-5 w-5 rounded-full bg-[#b85c38] flex items-center justify-center">
                               <Check className="h-3 w-3 text-white" />

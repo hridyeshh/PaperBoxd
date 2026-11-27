@@ -3,7 +3,6 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { HomeLayoutHeader } from "@/components/ui/layout/home-layout-header";
-import { useIsMobile } from "@/hooks/use-media-query";
 import {
   Command,
   CommandInput,
@@ -11,15 +10,11 @@ import {
 } from "@/components/ui/primitives/command";
 import { SearchIcon, Sparkles, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  MobileSearchWithFeed,
-  SearchResultsBody,
-} from "@/components/ui/search/mobile-search-with-feed";
+import { SearchResultsBody } from "@/components/ui/search/search-results-body";
 import { useLibrarySearch } from "@/components/ui/search/use-library-search";
 
 export default function SearchPage() {
   const router = useRouter();
-  const isMobile = useIsMobile();
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
@@ -30,14 +25,11 @@ export default function SearchPage() {
     return null;
   }
 
-  if (isMobile) {
-    return <MobileSearchWithFeed />;
-  }
-
-  return <DesktopSearchPage router={router} />;
+  // One layout at every width; HomeLayoutHeader draws the phone bar below md.
+  return <SearchView router={router} />;
 }
 
-function DesktopSearchPage({ router }: { router: ReturnType<typeof useRouter> }) {
+function SearchView({ router }: { router: ReturnType<typeof useRouter> }) {
   const {
     query,
     setQuery,
@@ -72,12 +64,12 @@ function DesktopSearchPage({ router }: { router: ReturnType<typeof useRouter> })
             <div
               className={cn(
                 "px-4 pt-4 pb-3.5 transition-colors duration-200",
-                searchType === "Vibe" && "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]"
+                searchType === "Vibe" && "bg-[var(--surface-2)]"
               )}
             >
               <div className="flex items-center gap-2.5">
                 {searchType === "Vibe" ? (
-                  <Wand2 className="size-4 shrink-0 text-amber-500/60" />
+                  <Wand2 className="size-4 shrink-0 text-foreground" />
                 ) : (
                   <SearchIcon className="size-4 shrink-0 text-muted-foreground/60" />
                 )}
@@ -106,9 +98,7 @@ function DesktopSearchPage({ router }: { router: ReturnType<typeof useRouter> })
                     className={cn(
                       "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150",
                       searchType === type
-                        ? type === "Vibe"
-                          ? "bg-amber-500/12 text-amber-600 ring-1 ring-inset ring-amber-500/20 dark:text-amber-400"
-                          : "bg-foreground text-background"
+                        ? "bg-foreground text-background"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground"
                     )}
                   >

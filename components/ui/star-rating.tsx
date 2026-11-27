@@ -182,9 +182,9 @@ export function StarRating({
   // ── Read-only / logged out / no rating yet (no interaction) ──────────────
   if (!canInteract && !hasRating) {
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex h-11 items-center gap-1">
         {[1, 2, 3, 4, 5].map((s) => (
-          <Star key={s} className="h-5 w-5 fill-transparent text-muted-foreground/40" />
+          <Star key={s} className="h-6 w-6 fill-surface-3 text-surface-3" />
         ))}
       </div>
     );
@@ -194,16 +194,16 @@ export function StarRating({
   if (gated) {
     return (
       <>
-        <div className="flex items-center gap-1">
+        <div className="-ml-[7px] flex items-center">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
               type="button"
               onClick={() => setGateOpen(true)}
-              className="cursor-pointer hover:scale-110 active:scale-95 transition-all duration-100"
+              className="grid h-11 w-11 place-items-center rounded-full transition-transform duration-200 hover:scale-110 active:scale-95"
               aria-label={`Rate ${star} star${star !== 1 ? "s" : ""}`}
             >
-              <Star className="h-5 w-5 fill-transparent text-muted-foreground/40" />
+              <Star className="h-[30px] w-[30px] fill-surface-3 text-surface-3" />
             </button>
           ))}
         </div>
@@ -216,13 +216,13 @@ export function StarRating({
   if (!canInteract && hasRating) {
     return (
       <div className="space-y-2">
-        <div className="flex items-center gap-0.5">
+        <div className="flex h-11 items-center gap-0.5">
           {[1, 2, 3, 4, 5].map((s) => (
             <Star
               key={s}
               className={cn(
-                "h-5 w-5",
-                s <= (rating ?? 0) ? "fill-amber-400 text-amber-400" : "fill-transparent text-muted-foreground/40"
+                "h-6 w-6",
+                s <= (rating ?? 0) ? "fill-foreground text-foreground" : "fill-surface-3 text-surface-3"
               )}
             />
           ))}
@@ -240,7 +240,7 @@ export function StarRating({
   if (editing || !hasRating) {
     return (
       <div className="space-y-3">
-        <div className="flex items-center gap-1">
+        <div className="-ml-[7px] flex items-center">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
@@ -248,15 +248,15 @@ export function StarRating({
               onClick={() => setDraftRating(draftRating === star ? null : star)}
               onMouseEnter={() => setHovered(star)}
               onMouseLeave={() => setHovered(null)}
-              className="cursor-pointer hover:scale-110 active:scale-95 transition-all duration-100"
+              className="grid h-11 w-11 place-items-center rounded-full transition-transform duration-200 hover:scale-110 active:scale-95"
               aria-label={`Rate ${star} star${star !== 1 ? "s" : ""}`}
             >
               <Star
                 className={cn(
-                  "h-5 w-5 transition-colors duration-100",
+                  "h-[30px] w-[30px] transition-colors duration-200",
                   star <= displayed
-                    ? "fill-amber-400 text-amber-400"
-                    : "fill-transparent text-muted-foreground/40"
+                    ? "fill-foreground text-foreground"
+                    : "fill-surface-3 text-surface-3"
                 )}
               />
             </button>
@@ -271,9 +271,9 @@ export function StarRating({
               placeholder="Write a short review… (optional)"
               rows={3}
               className={cn(
-                "w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2",
+                "w-full resize-none rounded-xl bg-card px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--input)]",
                 "text-[0.875rem] text-foreground placeholder:text-muted-foreground/50",
-                "focus:outline-none focus:ring-1 focus:ring-border/60 transition-shadow"
+                "focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--foreground)] transition-shadow"
               )}
             />
             <p className="text-right text-[0.6875rem] text-muted-foreground/50 tabular-nums">
@@ -288,7 +288,7 @@ export function StarRating({
             onClick={handleSubmit}
             disabled={saving || draftRating === null}
             className={cn(
-              "flex-1 py-2 rounded-lg text-[0.8125rem] font-semibold transition-all",
+              "flex-1 h-10 rounded-full text-[0.8125rem] font-medium transition-all",
               "bg-foreground text-background hover:opacity-90 active:scale-[0.98]",
               (saving || draftRating === null) && "opacity-40 cursor-not-allowed"
             )}
@@ -300,7 +300,7 @@ export function StarRating({
               type="button"
               onClick={handleCancel}
               disabled={saving}
-              className="px-4 py-2 rounded-lg text-[0.8125rem] font-semibold text-muted-foreground hover:text-foreground border border-border hover:bg-muted transition"
+              className="h-10 px-4 rounded-full text-[0.8125rem] font-medium shadow-[inset_0_0_0_1px_var(--input)] hover:shadow-[inset_0_0_0_1px_var(--foreground)] transition"
             >
               Cancel
             </button>
@@ -316,13 +316,13 @@ export function StarRating({
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0 space-y-2">
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-0.5">
+            <div className="flex h-11 items-center gap-0.5">
               {[1, 2, 3, 4, 5].map((s) => (
                 <Star
                   key={s}
                   className={cn(
-                    "h-5 w-5",
-                    s <= (rating ?? 0) ? "fill-amber-400 text-amber-400" : "fill-transparent text-muted-foreground/40"
+                    "h-6 w-6",
+                    s <= (rating ?? 0) ? "fill-foreground text-foreground" : "fill-surface-3 text-surface-3"
                   )}
                 />
               ))}

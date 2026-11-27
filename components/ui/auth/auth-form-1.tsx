@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AnimatePresence, motion } from "framer-motion";
-import { Loader2, ArrowLeft, Mail, KeyRound, ChevronRight, Check } from "lucide-react";
+import { ArrowLeft, Mail, KeyRound, ChevronRight, Check } from "lucide-react";
 import { toast } from "sonner";
 
 import { Checkbox } from "@/components/ui/primitives/checkbox";
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { PasswordInput } from "@/components/ui/auth/password-input-2";
 import { signInWithGoogle } from "@/lib/auth-client";
 import { loginAction } from "@/lib/auth/actions";
+import { rememberNext } from "@/lib/auth/next-path";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -34,7 +35,9 @@ import {
   useShakeTrigger,
   OtpBoxInput,
   authInputClass,
+  authInvalidClass,
 } from "@/components/ui/auth/auth-kit";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 enum AuthView {
   SIGN_IN = "sign-in",
@@ -95,10 +98,18 @@ const otpEmailSchema = z.object({
 
 type OTPEmailFormValues = z.infer<typeof otpEmailSchema>;
 
-function Auth({ className, ...props }: React.ComponentProps<"div">) {
+function Auth({
+  className,
+  initialView,
+  next,
+  ...props
+}: React.ComponentProps<"div"> & { initialView?: "sign-up"; next?: string }) {
   const [state, setState] = React.useState<AuthState>({
-    view: AuthView.SIGN_IN,
+    view: initialView === "sign-up" ? AuthView.SIGN_UP : AuthView.SIGN_IN,
   });
+
+  // Where to land once signed in; any /auth visit without one forgets an old one.
+  React.useEffect(() => rememberNext(next), [next]);
 
   const setView = React.useCallback((view: AuthView) => {
     setState((prev) => ({ ...prev, view }));
@@ -106,6 +117,21 @@ function Auth({ className, ...props }: React.ComponentProps<"div">) {
 
   return (
     <div data-slot="auth" className={cn("w-full", className)} {...props}>
+      {(state.view === AuthView.SIGN_IN || state.view === AuthView.SIGN_UP) && (
+        <div className="cw-seg mb-7" role="tablist" aria-label="Account">
+          <span
+            className="cw-seg-ind"
+            aria-hidden
+            style={{ width: "calc((100% - 8px) / 2)", transform: state.view === AuthView.SIGN_UP ? "translateX(100%)" : "none" }}
+          />
+          <button type="button" role="tab" aria-selected={state.view === AuthView.SIGN_IN} onClick={() => setView(AuthView.SIGN_IN)}>
+            Sign in
+          </button>
+          <button type="button" role="tab" aria-selected={state.view === AuthView.SIGN_UP} onClick={() => setView(AuthView.SIGN_UP)}>
+            Create account
+          </button>
+        </div>
+      )}
       <AnimatePresence mode="wait">
         {state.view === AuthView.SIGN_IN && (
           <AuthSignIn
@@ -139,8 +165,8 @@ function Auth({ className, ...props }: React.ComponentProps<"div">) {
 function NavigatingOverlay({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <Loader2 className="w-8 h-8 animate-spin text-white/60" />
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
+      <Spinner className="w-8 h-8 text-muted-foreground" />
     </div>
   );
 }
@@ -256,7 +282,7 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
                     type="button"
                     onClick={onForgotPassword}
                     disabled={formState.isLoading}
-                    className="text-[11.5px] font-semibold text-white/50 hover:text-white transition-colors"
+                    className="text-[11.5px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
                   >
                     Forgot?
                   </button>
@@ -266,7 +292,7 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
                   id="password"
                   placeholder="••••••••"
                   disabled={formState.isLoading}
-                  inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                  inputClassName={cn(authInputClass, "pr-12", errors.password && authInvalidClass)}
                   showChecklist={false}
                   showStrengthLabel={false}
                   showStrengthMeter={false}
@@ -276,7 +302,7 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
 
               <AuthPrimaryButton type="submit" disabled={formState.isLoading}>
                 {formState.isLoading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing in...</>
+                  <><Spinner className="mr-2 h-4 w-4" /> Signing in...</>
                 ) : (
                   <><span>Sign in</span><ChevronRight className="h-4 w-4 ml-1" /></>
                 )}
@@ -293,7 +319,7 @@ function AuthSignIn({ onSignUp, onForgotPassword }: AuthSignInProps) {
                 type="button"
                 onClick={onSignUp}
                 disabled={formState.isLoading}
-                className="text-white font-semibold hover:underline"
+                className="font-semibold text-foreground underline-offset-4 hover:underline"
               >
                 Create one
               </button>
@@ -527,7 +553,7 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
                       id="password"
                       placeholder="Create a password"
                       disabled={formState.isLoading}
-                      inputClassName={cn(authInputClass, "pr-12", errors.password && "border-rose-500/50")}
+                      inputClassName={cn(authInputClass, "pr-12", errors.password && authInvalidClass)}
                       showChecklist
                       showStrengthLabel={false}
                       showStrengthMeter
@@ -547,7 +573,7 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
                       invalid={!!errors.birthday}
                       {...register("birthday")}
                     />
-                    <p className="text-xs text-white/30 mt-1">PaperBoxd is for readers aged 18 and over.</p>
+                    <p className="text-xs text-muted-foreground mt-1">PaperBoxd is for readers aged 18 and over.</p>
                   </AuthFieldShell>
 
                   <motion.div variants={authFieldItem} className="flex items-start gap-2.5">
@@ -556,25 +582,25 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
                       checked={terms}
                       onCheckedChange={(checked) => setValue("terms", checked as boolean, { shouldValidate: true })}
                       disabled={formState.isLoading}
-                      className="mt-0.5 border-white/30 data-[state=checked]:bg-white data-[state=checked]:text-black data-[state=checked]:border-white"
+                      className="mt-0.5 border-input data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=checked]:text-background"
                     />
-                    <label htmlFor="terms" className="text-xs text-white/50 leading-relaxed">
+                    <label htmlFor="terms" className="text-xs text-muted-foreground leading-relaxed">
                       I agree to the{" "}
-                      <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-white/70 hover:text-white">
+                      <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-foreground">
                         Terms
                       </a>{" "}
                       and{" "}
-                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-white/70 hover:text-white">
+                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-foreground">
                         Privacy Policy
                       </a>
                       .
                     </label>
                   </motion.div>
-                  {errors.terms ? <p className="text-xs text-rose-400 -mt-3">{errors.terms.message}</p> : null}
+                  {errors.terms ? <p className="text-xs text-destructive -mt-3">{errors.terms.message}</p> : null}
 
                   <AuthPrimaryButton type="submit" disabled={formState.isLoading}>
                     {formState.isLoading ? (
-                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending code...</>
+                      <><Spinner className="mr-2 h-4 w-4" /> Sending code...</>
                     ) : (
                       <><span>Continue</span><ChevronRight className="h-4 w-4 ml-1" /></>
                     )}
@@ -591,7 +617,7 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
                     type="button"
                     onClick={onSignIn}
                     disabled={formState.isLoading}
-                    className="text-white font-semibold hover:underline"
+                    className="font-semibold text-foreground underline-offset-4 hover:underline"
                   >
                     Sign in
                   </button>
@@ -607,17 +633,16 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
               variants={authFieldStagger}
               className="text-center"
             >
-              <motion.p variants={authFieldItem} className="text-xs text-white/40 uppercase tracking-widest font-medium mb-4">
+              <motion.p variants={authFieldItem} className="cw-label mb-3">
                 Your first step
               </motion.p>
               <motion.h1
                 variants={authFieldItem}
-                className="text-3xl font-bold text-white mb-2 leading-tight"
-                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+                className="cw-h2 mb-1.5"
               >
                 Verify your email.
               </motion.h1>
-              <motion.p variants={authFieldItem} className="text-sm text-white/50 mb-8">
+              <motion.p variants={authFieldItem} className="text-sm text-muted-foreground mb-8">
                 We sent a code to {pendingEmail}.
               </motion.p>
 
@@ -630,11 +655,11 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
               <div className="min-h-[18px] mb-8">
                 <AnimatePresence mode="wait">
                   {otpError ? (
-                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-rose-400">
+                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-destructive">
                       {otpError}
                     </motion.p>
                   ) : (
-                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
+                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-muted-foreground">
                       Enter the 6-digit code from your email
                     </motion.p>
                   )}
@@ -647,7 +672,7 @@ function AuthSignUp({ onSignIn }: AuthSignUpProps) {
                 onClick={() => onCodeSubmit(otpCode)}
               >
                 {formState.isLoading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...</>
+                  <><Spinner className="mr-2 h-4 w-4" /> Verifying...</>
                 ) : (
                   <><KeyRound className="mr-2 h-4 w-4" /> Verify &amp; create account</>
                 )}
@@ -699,16 +724,16 @@ function ForgotPasswordCard({ onBack, onOTPLogin, onResetPassword }: ForgotPassw
             whileTap={{ scale: 0.98 }}
             type="button"
             onClick={onOTPLogin}
-            className="w-full flex items-center gap-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/[0.08] px-4 py-3.5 text-left transition-colors"
+            className="w-full flex items-center gap-4 cw-card rounded-[18px] px-4 py-3.5 hover:shadow-[0_0_0_1px_var(--input)] text-left transition-colors"
           >
-            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
-              <Mail className="h-4 w-4 text-white/70" />
+            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-secondary flex items-center justify-center">
+              <Mail className="h-4 w-4 text-foreground" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-white">Log in with a code</p>
-              <p className="text-xs text-white/40">One-time code sent to your email</p>
+              <p className="text-sm font-semibold text-foreground">Log in with a code</p>
+              <p className="text-xs text-muted-foreground">One-time code sent to your email</p>
             </div>
-            <ChevronRight className="h-4 w-4 text-white/30" />
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </motion.button>
 
           <motion.button
@@ -717,16 +742,16 @@ function ForgotPasswordCard({ onBack, onOTPLogin, onResetPassword }: ForgotPassw
             whileTap={{ scale: 0.98 }}
             type="button"
             onClick={onResetPassword}
-            className="w-full flex items-center gap-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/[0.08] px-4 py-3.5 text-left transition-colors"
+            className="w-full flex items-center gap-4 cw-card rounded-[18px] px-4 py-3.5 hover:shadow-[0_0_0_1px_var(--input)] text-left transition-colors"
           >
-            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
-              <KeyRound className="h-4 w-4 text-white/70" />
+            <div className="flex-shrink-0 w-9 h-9 rounded-full bg-secondary flex items-center justify-center">
+              <KeyRound className="h-4 w-4 text-foreground" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-white">Reset password</p>
-              <p className="text-xs text-white/40">Get a reset link sent to your email</p>
+              <p className="text-sm font-semibold text-foreground">Reset password</p>
+              <p className="text-xs text-muted-foreground">Get a reset link sent to your email</p>
             </div>
-            <ChevronRight className="h-4 w-4 text-white/30" />
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </motion.button>
         </div>
 
@@ -914,7 +939,7 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
 
                 <AuthPrimaryButton type="submit" disabled={isLoading}>
                   {isLoading ? (
-                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending...</>
+                    <><Spinner className="mr-2 h-4 w-4" /> Sending...</>
                   ) : (
                     <><Mail className="mr-2 h-4 w-4" /> Send code</>
                   )}
@@ -925,12 +950,11 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
             <motion.div key="code" initial="hidden" animate="show" exit={{ opacity: 0, x: -16 }} variants={authFieldStagger} className="text-center">
               <motion.h1
                 variants={authFieldItem}
-                className="text-3xl font-bold text-white mb-2 leading-tight"
-                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+                className="cw-h2 mb-1.5"
               >
                 Enter your code.
               </motion.h1>
-              <motion.p variants={authFieldItem} className="text-sm text-white/50 mb-8">
+              <motion.p variants={authFieldItem} className="text-sm text-muted-foreground mb-8">
                 Sent to {email}.
               </motion.p>
 
@@ -943,15 +967,15 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
               <div className="min-h-[18px] mb-8">
                 <AnimatePresence mode="wait">
                   {otpError ? (
-                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-rose-400">
+                    <motion.p key={otpError} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-xs text-destructive">
                       {otpError}
                     </motion.p>
                   ) : attemptsRemaining !== undefined ? (
-                    <motion.p key="attempts" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
+                    <motion.p key="attempts" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-muted-foreground">
                       {attemptsRemaining} attempt{attemptsRemaining !== 1 ? "s" : ""} remaining
                     </motion.p>
                   ) : (
-                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/30">
+                    <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-muted-foreground">
                       Enter the 6-digit code from your email
                     </motion.p>
                   )}
@@ -960,7 +984,7 @@ function OTPLoginCard({ onBack }: OTPLoginCardProps) {
 
               <AuthPrimaryButton type="button" disabled={isLoading || otpCode.length !== 6} onClick={() => onCodeSubmit(otpCode)}>
                 {isLoading ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...</>
+                  <><Spinner className="mr-2 h-4 w-4" /> Verifying...</>
                 ) : (
                   <><KeyRound className="mr-2 h-4 w-4" /> Verify code</>
                 )}
@@ -1057,12 +1081,12 @@ function ResetPasswordCard({ onBack }: ResetPasswordCardProps) {
               initial={{ scale: 0.6, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ type: "spring", stiffness: 380, damping: 22 }}
-              className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10"
+              className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-secondary"
             >
-              <Check className="h-6 w-6 text-emerald-400" />
+              <Check className="h-6 w-6 text-foreground" />
             </motion.div>
-            <h2 className="text-lg font-semibold text-white mb-1.5">Check your email</h2>
-            <p className="text-sm text-white/50">
+            <h2 className="cw-h3 mb-1.5">Check your email</h2>
+            <p className="text-sm text-muted-foreground">
               We&apos;ve sent a password reset link to your email. The link expires in 1 hour.
             </p>
           </motion.div>
@@ -1081,7 +1105,7 @@ function ResetPasswordCard({ onBack }: ResetPasswordCardProps) {
 
             <AuthPrimaryButton type="submit" disabled={isLoading}>
               {isLoading ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Sending...</>
+                <><Spinner className="mr-2 h-4 w-4" /> Sending...</>
               ) : (
                 <><Mail className="mr-2 h-4 w-4" /> Send reset link</>
               )}

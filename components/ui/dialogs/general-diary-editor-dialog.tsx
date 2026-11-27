@@ -9,15 +9,9 @@ import {
 import { toast } from "sonner";
 import { TiptapEditor } from "@/components/ui/features/tiptap-editor";
 import { cn } from "@/lib/utils";
-import { Playfair_Display } from "next/font/google";
 import { Lock, Globe } from "lucide-react";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["400", "600"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
+const playfair = { className: "font-[family-name:var(--font-playfair)]" }; // loaded once in app/layout.tsx
 
 interface GeneralDiaryEditorDialogProps {
   open: boolean;

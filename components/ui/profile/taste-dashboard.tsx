@@ -2,14 +2,8 @@
 
 import * as React from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Fingerprint } from "lucide-react";
-import { cn } from "@/lib/utils";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/primitives/dialog";
+import { EmptyState } from "@/components/ui/shared/empty-state";
+import { Spinner } from "@/components/ui/shared/spinner";
 
 /**
  * The reader's own taste, drawn from the same numbers that rank their
@@ -18,10 +12,8 @@ import {
  * draw what it is given, and draws nothing when `enough` is false rather than
  * padding thin data into confident-looking bars.
  *
- * It lives behind a button on the profile: a full-width card was a lot of
- * surface for something a reader looks at occasionally, and while the profile
- * was too thin to draw it the card became a block of apology. The button opens
- * the taste when there is one, and the reason when there is not.
+ * It is the profile's Taste tab (own profile only), so it fetches only once
+ * that tab is opened.
  */
 type TasteBar = { axis: string; label: string; value: number; strength: number };
 type TasteShift = { axis: string; label: string; direction: "up" | "down"; delta: number };
@@ -60,33 +52,20 @@ const opposite: Record<string, string> = {
 };
 
 /** One of the two things the dashboard is waiting on, with its progress. */
-function Requirement({
-  label,
-  have,
-  need,
-  note,
-}: {
-  label: string;
-  have: number;
-  need: number;
-  note: string;
-}) {
+function Requirement({ label, have, need, note }: { label: string; have: number; need: number; note: string }) {
   const met = have >= need;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <dt className="text-[13px] text-foreground">{label}</dt>
-        <dd className="font-mono text-[11px] text-muted-foreground shrink-0">
+        <dt className="text-[14px]">{label}</dt>
+        <dd className="cw-num shrink-0 text-[12px] text-muted-foreground">
           {Math.min(have, need)}/{need}
         </dd>
       </div>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn("h-full rounded-full", met ? "bg-foreground" : "bg-foreground/40")}
-          style={{ width: `${Math.min(100, (have / need) * 100)}%` }}
-        />
+      <div className="cw-bar">
+        <i style={{ width: `${Math.min(100, (have / need) * 100)}%`, opacity: met ? 1 : 0.45 }} />
       </div>
-      <p className="text-[11.5px] text-muted-foreground">{note}</p>
+      <p className="text-[12.5px] text-muted-foreground">{note}</p>
     </div>
   );
 }
@@ -103,14 +82,13 @@ function NotEnoughYet({ data, onRate }: { data: Dashboard; onRate: () => void })
   const patternsShort = Math.max(0, PATTERNS_NEEDED - (data.bars?.length ?? 0));
 
   return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        Not enough to draw this honestly yet. It needs both of these:
-      </p>
-
-      <dl className="mt-4 flex flex-col gap-3">
+    <div className="cw-tcard max-w-xl">
+      <span className="cw-label">Your reading taste</span>
+      <b className="cw-h2">Not enough to draw this honestly yet.</b>
+      <p className="text-[14px] text-muted-foreground">It needs both of these:</p>
+      <dl className="flex flex-col gap-4">
         <Requirement
-          label="Books you've rated"
+          label="Books you’ve rated"
           have={data.books_rated}
           need={RATINGS_NEEDED}
           note={ratingsShort > 0 ? `${ratingsShort} more to go` : "Enough — this part is done"}
@@ -119,58 +97,80 @@ function NotEnoughYet({ data, onRate }: { data: Dashboard; onRate: () => void })
           label="Patterns we can back up"
           have={data.bars?.length ?? 0}
           need={PATTERNS_NEEDED}
-          note={
-            patternsShort > 0
-              ? "Your ratings so far point in too many directions to call"
-              : "Enough — this part is done"
-          }
+          note={patternsShort > 0 ? "Your ratings so far point in too many directions to call" : "Enough — this part is done"}
         />
       </dl>
-
-      <p className="mt-4 text-sm text-muted-foreground">
+      <p className="text-[14px] text-muted-foreground">
         {ratingsShort > 0
-          ? `Rate ${ratingsShort} more book${ratingsShort === 1 ? "" : "s"} you've finished. Ratings are the only thing this reads — shelving a book doesn't count.`
+          ? `Rate ${ratingsShort} more book${ratingsShort === 1 ? "" : "s"} you’ve finished. Ratings are the only thing this reads — shelving a book doesn’t count.`
           : "Keep rating the books you finish, and rate across the kinds of books you actually read. A pattern only shows up once several ratings agree on it."}
       </p>
-
-      <button
-        type="button"
-        onClick={onRate}
-        className="mt-5 inline-flex items-center rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background transition-opacity hover:opacity-85"
-      >
+      <button type="button" onClick={onRate} className="cw-btn cw-btn-ink self-start">
         Rate your books
       </button>
+    </div>
+  );
+}
+
+function Card({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="cw-tcard">
+      <span className="cw-label">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** Strongest genres and returning authors: on both tiers when present. */
+function Summary({ data }: { data: Dashboard }) {
+  return (
+    <>
+      {data.top_genres?.length > 0 && (
+        <Card label="Strongest genres">
+          <b className="cw-h1 !text-[40px]">{data.top_genres[0]}</b>
+          {data.top_genres.length > 1 && (
+            <p className="text-[14px] text-muted-foreground">Then {data.top_genres.slice(1, 3).join(" · ")}</p>
+          )}
+        </Card>
+      )}
+      {data.top_authors?.length > 0 && (
+        <Card label="Authors you return to">
+          <ul className="flex flex-col gap-2.5">
+            {data.top_authors.slice(0, 3).map((a) => (
+              <li key={a} className="text-[15px] font-semibold">{a}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </>
   );
 }
 
-/** The taste itself, once there is enough behind it to draw. */
+/** The taste itself, once there is enough behind it to draw (Plus). */
 function TasteBody({ data }: { data: Dashboard }) {
   return (
-    <div className="flex flex-col gap-5">
-      <ul className="flex flex-col gap-2">
-        {data.bars.slice(0, 6).map((b) => {
-          const flipped = b.value < 0.5;
-          const label = flipped ? (opposite[b.label] ?? b.label) : b.label;
-          const width = Math.round((flipped ? 1 - b.value : b.value) * 100);
-          return (
-            <li key={b.axis} className="flex items-center gap-3 text-sm">
-              <span className="w-40 shrink-0 text-muted-foreground">{label}</span>
-              <span className="relative h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <span
-                  className="absolute inset-y-0 left-0 rounded-full bg-foreground/80"
-                  style={{ width: `${width}%`, opacity: 0.35 + b.strength * 0.65 }}
-                />
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-
+    <>
+      <Card label="You tend to love">
+        <ul className="flex flex-col gap-2.5">
+          {data.bars.slice(0, 6).map((b, i) => {
+            const flipped = b.value < 0.5;
+            const label = flipped ? (opposite[b.label] ?? b.label) : b.label;
+            const width = Math.round((flipped ? 1 - b.value : b.value) * 100);
+            return (
+              <li key={b.axis} className="cw-gbar">
+                <span className="truncate">{label}</span>
+                <span>
+                  <i style={{ width: `${width}%`, opacity: 0.35 + b.strength * 0.65, animationDelay: `${i * 80}ms` }} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+      <Summary data={data} />
       {data.shifts.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Your taste is evolving</h4>
-          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Card label="Your taste is evolving">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[15px]">
             {data.shifts.map((s) => (
               <li key={s.axis}>
                 <span className="mr-1 text-muted-foreground">{s.direction === "up" ? "↑" : "↓"}</span>
@@ -178,131 +178,86 @@ function TasteBody({ data }: { data: Dashboard }) {
               </li>
             ))}
           </ul>
-        </div>
+        </Card>
       )}
-
       {data.current_mood.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Lately</h4>
-          <p className="mt-1 text-sm">{data.current_mood.join(" · ")}</p>
-        </div>
+        <Card label="Lately">
+          <b className="cw-h3">{data.current_mood.join(" · ")}</b>
+        </Card>
       )}
-
       {data.dislikes.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Not for you</h4>
-          <p className="mt-1 text-sm text-muted-foreground">{data.dislikes.join(" · ")}</p>
-        </div>
+        <Card label="Not for you">
+          <b className="cw-h3">{data.dislikes.join(" · ")}</b>
+        </Card>
       )}
-
       {data.insights.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Patterns</h4>
-          <ul className="mt-2 flex flex-col gap-1.5 text-sm">
+        <Card label="Patterns">
+          <ul className="flex flex-col gap-2 text-[14.5px] text-ink-2">
             {data.insights.map((i) => (
               <li key={i.kind}>{i.text}</li>
             ))}
           </ul>
-        </div>
+        </Card>
       )}
-    </div>
+    </>
   );
 }
 
-/**
- * Free tier: the summary the backend still sends, and where the rest lives.
- * Plus is sold in the apps only — the web has no checkout — so this names
- * the app rather than linking to a purchase.
- */
-function FreeSummary({ data }: { data: Dashboard }) {
-  return (
-    <div className="flex flex-col gap-6">
-      {data.top_genres.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Strongest genres</h4>
-          <p className="mt-1 text-sm">{data.top_genres.slice(0, 3).join(" · ")}</p>
-        </div>
-      )}
-      {data.top_authors?.length > 0 && (
-        <div>
-          <h4 className="text-xs uppercase tracking-widest text-muted-foreground">Authors you return to</h4>
-          <p className="mt-1 text-sm">{data.top_authors.slice(0, 3).join(" · ")}</p>
-        </div>
-      )}
-      <p className="text-[11.5px] text-muted-foreground">From {data.books_rated} rated books.</p>
-      <div className="rounded-lg border border-border p-4">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">PaperBoxd Plus</p>
-        <p className="mt-1.5 text-sm">
-          Your taste axes, how they have shifted, current mood and the patterns behind your ratings.
-          Included with Plus — subscribe in the PaperBoxd app and it unlocks here too.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-export function TasteDashboard({ className, serifClass }: { className?: string; serifClass?: string }) {
+export function TasteDashboard() {
   const router = useRouter();
   const pathname = usePathname();
   const [data, setData] = React.useState<Dashboard | null>(null);
-  const [open, setOpen] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
     fetch("/api/users/me/taste")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: Dashboard | null) => {
-        if (!cancelled && d) setData(d);
+        if (cancelled) return;
+        if (d) setData(d);
+        else setFailed(true);
       })
-      .catch(() => {});
+      .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
   }, []);
 
-  if (!data) return null;
+  if (failed) {
+    return <EmptyState className="mt-8" title="Couldn’t load your taste" description="Try again in a moment." />;
+  }
+  if (!data) {
+    return (
+      <div className="flex justify-center py-16 text-muted-foreground">
+        <Spinner className="size-6" />
+      </div>
+    );
+  }
 
   return (
-    <div className={className}>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm hover:border-foreground transition-colors"
-      >
-        <Fingerprint className="h-4 w-4" />
-        Your reading taste
-        {!data.enough && (
-          <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            not yet
-          </span>
-        )}
-      </button>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col p-0 gap-0">
-          <DialogHeader className="px-6 pt-6 pb-4 border-b border-border shrink-0">
-            <DialogTitle className={cn(serifClass, "text-xl font-semibold")}>
-              {data.enough && data.plus ? "You tend to love" : "Your reading taste"}
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            {data.enough && !data.plus ? (
-              <FreeSummary data={data} />
-            ) : data.enough ? (
+    <div className="cw-fadeUp mt-8">
+      {!data.enough ? (
+        <NotEnoughYet data={data} onRate={() => router.push(`${pathname}?tab=Finished`)} />
+      ) : (
+        <>
+          <div className="cw-taste">
+            {data.plus ? (
               <TasteBody data={data} />
             ) : (
-              <NotEnoughYet
-                data={data}
-                onRate={() => {
-                  setOpen(false);
-                  router.push(`${pathname}?tab=Bookshelf`);
-                }}
-              />
+              <>
+                <Summary data={data} />
+                <Card label="Paperboxd Plus">
+                  <p className="text-[14.5px] text-ink-2">
+                    Your taste axes, how they have shifted, current mood and the patterns behind your ratings. Included with Plus — subscribe in the Paperboxd app and it unlocks here too.
+                  </p>
+                </Card>
+              </>
             )}
           </div>
-        </DialogContent>
-      </Dialog>
+          <p className="mt-4 text-[12.5px] text-muted-foreground">From {data.books_rated} rated books.</p>
+        </>
+      )}
     </div>
   );
 }

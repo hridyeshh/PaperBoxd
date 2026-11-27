@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { goFetch, bookshelfApi, favoritesApi, thoughtsApi, listsApi, activityApi } from "@/lib/api/endpoints";
+import { goFetchAuthed, bookshelfApi, favoritesApi, thoughtsApi, listsApi, activityApi } from "@/lib/api/endpoints";
 import { toThought, type GoThought } from "@/lib/thoughts";
 import { extractGoError } from "@/lib/api/error";
 import { cookies } from "next/headers";
@@ -165,12 +165,12 @@ export async function GET(
       diaryResult,
       activitiesResult,
     ] = await Promise.allSettled([
-      goFetch(`/api/v1/users/${encodeURIComponent(username)}`),
+      goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}`),
       bookshelfApi.get(username, 1, 100),
       favoritesApi.get(username),
       bookshelfApi.getTBR(username, 1, 100),
       bookshelfApi.getCurrentlyReading(username, 1, 20),
-      goFetch(`/api/v1/users/${encodeURIComponent(username)}/likes?page=1&page_size=100`),
+      goFetchAuthed(`/api/v1/users/${encodeURIComponent(username)}/likes?page=1&page_size=100`),
       listsApi.getUserLists(username),
       thoughtsApi.list(username, 1, 50),
       hasToken ? activityApi.getMyActivities(1, 20) : Promise.resolve({ data: null, status: 401 }),

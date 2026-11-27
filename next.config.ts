@@ -1,6 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Retired pages: activity lives in the bell, lists on each profile's Lists tab.
+  async redirects() {
+    return [
+      { source: "/activity", destination: "/", permanent: false },
+      { source: "/lists", destination: "/", permanent: false },
+    ];
+  },
   // The association file has no extension; iOS only accepts it as JSON.
   async headers() {
     return [

@@ -4,14 +4,13 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { takeNext } from "@/lib/auth/next-path";
 import { Header } from "@/components/ui/layout/header-with-search";
 import { HomeLayoutHeader } from "@/components/ui/layout/home-layout-header";
-import { HomeSidebar } from "@/components/ui/layout/home-sidebar";
 import { LandingPage } from "@/components/ui/landing/landing-page";
 import { AuthenticatedHome } from "@/components/ui/home/authenticated-home";
 import BookLoader from "@/components/ui/features/book-loader";
 import { useIsMobile } from "@/hooks/use-media-query";
-import { cn } from "@/lib/utils";
 
 export default function Home() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -55,6 +54,12 @@ export default function Home() {
                 router.replace("/onboarding");
                 return;
               }
+            }
+            // Set up: back to the page a sign-up gate opened on, if any.
+            const next = takeNext();
+            if (next) {
+              router.replace(next);
+              return;
             }
             setCheckingOnboarding(false);
           } else {
@@ -115,9 +120,8 @@ export default function Home() {
       ) : (
         <>
           <HomeLayoutHeader />
-          <HomeSidebar />
           <main
-            className={cn("pt-16 pl-[220px]")}
+            className="pt-16"
             style={{ minHeight: "100vh" }}
           >
             <AuthenticatedHome />

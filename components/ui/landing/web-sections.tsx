@@ -270,7 +270,7 @@ export const PBW_CATS = [
   { k: "acct", l: "Account & data", cover: 14 },
 ];
 
-// top: true → also shown in the landing page's five-question digest.
+// top: true → also shown in the landing page FAQ.
 export const PBW_QS = [
   { c: "start", top: true, q: "What actually is PaperBoxd?", a: "A reading diary that behaves like a social network. You log what you read, rate it, write as much or as little as you like, and follow the people whose taste you trust. Think of it as a shelf that remembers <em>why</em> you loved something — not just that you finished it." },
   { c: "start", top: true, q: "Is it free?", a: "Yes. Everything that exists today is free — diary, shelves, lists, friends, search, vibe search and the Goodreads import — with no ads and no billing of any kind wired up. If that ever changes for some future extra, it'll be said here first, and the reading tracker itself stays free." },
@@ -368,7 +368,7 @@ function CaseCard({ c, i = 0, href }: { c: CaseStudy; i?: number; href: string }
                   width: c.wide ? 108 : 88, aspectRatio: "2/3",
                   background: coverBg(cov), borderRadius: 5,
                   display: "flex", alignItems: "flex-end", padding: 8,
-                  fontFamily: '"Playfair Display", serif', fontWeight: 600,
+                  fontFamily: "var(--font-geist-sans)", fontWeight: 600,
                   fontSize: 9, lineHeight: 1.2, whiteSpace: "pre-line",
                   color: "rgba(255,255,255,.8)",
                   boxShadow: "0 20px 44px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.07)",
@@ -498,34 +498,7 @@ export function Accordion({ list, openFirst = true }: { list: Q[]; openFirst?: b
   );
 }
 
-// ── FAQ digest for the landing page ───────────────────────────────────────────
-
-export function FAQDigest() {
-  const [cat, setCat] = useState("top");
-  const list = cat === "top" ? PBW_QS.filter((q) => q.top) : PBW_QS.filter((q) => q.c === cat);
-  const label = cat === "top" ? "Most asked" : PBW_CATS.find((c) => c.k === cat)!.l;
-  return (
-    <div className="pbw-faq-split">
-      <div>
-        <div className="pbw-kicker">Questions</div>
-        <h2 className="pbw-h2" style={{ marginTop: 16 }}>Before you<br /><em>make a shelf.</em></h2>
-        <p className="pbw-p" style={{ maxWidth: 380, marginTop: 18 }}>
-          Pull a spine off the stack to jump to a topic — or read all fifteen answers.
-        </p>
-        <SpineStack active={cat} onPick={(k) => setCat(k === cat ? "top" : k)} height={330} />
-        <Link className="pbw-pill pbw-pill--ghost" href="/faq">All fifteen questions {PBW_ARROW}</Link>
-      </div>
-      <div>
-        <div className="pbw-faq-split__label">
-          <span>{label}</span><span>{String(list.length).padStart(2, "0")} answers</span>
-        </div>
-        <Accordion list={list} />
-      </div>
-    </div>
-  );
-}
-
-// ── Help band (shared by the FAQ page and the landing page) ───────────────────
+// ── Help band (FAQ page) ───────────────────
 
 export function HelpBand() {
   const cards = [
