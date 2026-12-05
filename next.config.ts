@@ -1,6 +1,18 @@
 import type { NextConfig } from "next";
 
+// Every page: no framing by other sites (clickjacking), no MIME sniffing, HTTPS only once seen, no full URLs in the
+// Referer sent elsewhere, and no camera, microphone or location. The same set as stickynotes.
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   // Retired pages: activity lives in the bell, lists on each profile's Lists tab.
   async redirects() {
     return [
@@ -11,6 +23,7 @@ const nextConfig: NextConfig = {
   // The association file has no extension; iOS only accepts it as JSON.
   async headers() {
     return [
+      { source: "/:path*", headers: securityHeaders },
       {
         source: "/.well-known/apple-app-site-association",
         headers: [{ key: "Content-Type", value: "application/json" }],

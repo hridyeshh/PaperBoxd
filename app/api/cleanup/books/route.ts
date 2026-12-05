@@ -4,14 +4,14 @@ import { goFetch } from "@/lib/api/endpoints";
 /**
  * Operator-only maintenance trigger (cron / manual curl).
  *
- * Fails closed: both CLEANUP_SECRET (caller → this route) and INTERNAL_SECRET
- * (this route → Go /admin) must be set. The Go side gates /api/v1/admin/* on
- * X-Internal-Secret, not on a user token, so this must never forward the
- * browser session.
+ * Fails closed: both CLEANUP_SECRET (caller → this route) and ADMIN_SECRET
+ * (this route → Go /admin; INTERNAL_SECRET until the backend has its own) must
+ * be set. The Go side gates /api/v1/admin/* on X-Internal-Secret, not on a user
+ * token, so this must never forward the browser session.
  */
 export async function DELETE(request: NextRequest) {
   const cleanupSecret = process.env.CLEANUP_SECRET;
-  const internalSecret = process.env.INTERNAL_SECRET;
+  const internalSecret = process.env.ADMIN_SECRET || process.env.INTERNAL_SECRET;
   if (!cleanupSecret || !internalSecret) {
     return NextResponse.json({ error: "Cleanup is not configured" }, { status: 503 });
   }
